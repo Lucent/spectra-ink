@@ -75,7 +75,7 @@ class MDC:
         o = {}
         for k, (c, d, f) in STATUS.items():
             try: o[k] = f(self.cmd(c, *d))
-            except (Error, IndexError, ValueError): pass          # a field this model or state doesn't answer
+            except (Error, IndexError, ValueError, TypeError): pass          # a field this model or state doesn't answer
         return o
 
 txt = lambda p: p.split(b'\0')[0].decode(errors='replace').strip()
@@ -83,7 +83,7 @@ STATUS = {
     'serial': (0x0B, (), txt), 'firmware': (0x0E, (), txt),
     'battery': (0x1B, (0x73,), lambda p: p[4]),
     'source': (0x1B, (0x73,), lambda p: SOURCE.get(p[6])),       # the panel's own "charging" flag reads False while charging: ignored
-    'mac': (0x1B, (0x81,), lambda p: next(iter(re.findall(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', p.decode(errors='replace').lower())), None) or (':'.join(f'{b:02x}' for b in p[-6:]) if len(p) >= 7 else None)),
+    'mac': (0x1B, (0x81,), lambda p: ':'.join(re.findall('..', re.search(r'[0-9a-f]{12}', p[1:].decode(errors='replace').lower().replace(':', ''))[0]))),
     'standby': (0xB5, (), lambda p: p[0] == 1),
     'auto_sleep': (0xC6, (0x81,), lambda p: p[2] << 8 | p[3] if p[1] == 0xF0 else SLEEP.get(p[1])),
     'sleep_after_update': (0xC7, (0x53,), lambda p: p[1:3] == b'\1\1'),

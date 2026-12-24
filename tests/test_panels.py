@@ -60,6 +60,7 @@ class Panels(unittest.TestCase):
     def test_wakes_skip_cleaning(s): w = [hm(t) for t in wakes(dt.datetime(2026, 12, 24, 23, 57).timestamp(), 1, '06:00', '01:00')]; s.assertEqual(w, ['25 02:00', '25 03:00', '25 04:00', '25 05:00'])
     def test_wakes_daily(s): s.assertEqual([hm(t) for t in wakes(T, 24, '06:00', '01:00', 2)], ['25 06:00', '26 06:00'])
 class Battery(unittest.TestCase):
+    def test_mac_reply(s): f = mdc.STATUS['mac'][2]; s.assertEqual(f(b'\x81\x0c021122334455'), '02:11:22:33:44:55'); s.assertEqual(f(b'\x8102:11:22:33:44:55'), '02:11:22:33:44:55')
     def test_measured(s): o = drain([[T + i * H, 90 - i, 'battery', 'light'] for i in range(11)], 'light', 24); s.assertEqual(o['kind'], 'measured'); s.assertAlmostEqual(o['per_day'], 24, places=3); s.assertAlmostEqual((o['empty'] - T) / H, 90, places=2); s.assertLess(o['soonest'], o['empty']); s.assertGreater(o['latest'], o['empty'])
     def test_starts_over_after_charging_or_mode(s):
         s.assertEqual(drain([[T, 50, 'usb', 'light'], [T + H, 90, 'battery', 'light']], 'light', 24)['kind'], 'typical'); s.assertEqual(drain([[T + i * H, 90 - i, 'battery', 'light'] for i in range(9)] + [[T + 9 * H, 80, 'battery', 'deep']], 'deep', 6)['kind'], 'learning')
