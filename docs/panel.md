@@ -1,0 +1,24 @@
+# The panel
+
+Samsung EM32DX. Firmware S-RSEDWWC-1130.7 (July 2026) was the newest on Samsung's support pages in December 2026; pages differ by region, and some list older builds. What `spectra_ink/` relies on is tested here; the rest is from other people's panels.
+
+## Screen
+
+Send exactly 1440×2560 portrait. Active area 391.68 × 696.32 mm, pixel 0.272 mm, 93 ppi.
+
+E Ink Spectra 6: each pixel is one of black, white, red, yellow, green, blue. Any other size is scaled, which ruins dithering and text. Landscape = rotate before sending.
+
+- Pure ink values (`000000 FFFFFF FF0000 FFFF00 00FF00 0000FF`) are shown pixel for pixel; every other color is dithered by the panel.
+- Inks relative to panel white: black `34253C`, white `E7E7E7`, red `B01518`, yellow `F9D90B`, green `487879`, blue `225CB2`. Black is purple and green is teal, so black+white greys look purple; mix greys from red+green+white.
+- Panel white is about half as bright as paper under 2700 K, 92 CRI lamps.
+
+## Control
+
+- MDC on TCP 1515: `MDCSTART<<TLS>>` → TLS → PIN. One session at a time, ≥300 ms between commands. We send a manifest URL; the panel then downloads the manifest and PNG from us, so it needs a path from its network to the server's `BASE_URL`.
+- Content source must be Phone/mobile or pushed images are accepted and not shown.
+- Wake-on-LAN needs network standby on (~1.5 %/h battery). Standby off = invisible until the power button, a playlist change, or power.
+- The panel runs a multi-image playlist by itself in deep sleep and comes online briefly after each change. Resend the playlist at every change; leave it alone ±15 min around a change and the daily panel cleaning.
+- Use the Vivid picture mode.
+- The `charging` flag reads False while charging on USB; trust the level.
+
+Code to borrow: `nathanapples/unsung` (HA, Python MDC client), `a-elkaim/emdx-controller` (Rust CLI), `beastyrabbit/emdx-photo-frame` (playlist, dithering; `docs/findings.md`).

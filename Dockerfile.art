@@ -1,0 +1,9 @@
+# Ubuntu, not Debian: Debian 13 has no package for Intel's compute runtime (libze-intel-gpu1). The host needs only its i915 kernel driver and firmware.
+FROM ubuntu:26.04
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev python3 python3-venv libze-intel-gpu1 libze1 intel-opencl-icd ocl-icd-libopencl1 && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /v && /v/bin/pip install --no-cache-dir numpy pillow && /v/bin/pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/xpu
+ENV PATH=/v/bin:$PATH
+RUN python -c "import torchvision; torchvision.models.vgg16(weights='IMAGENET1K_V1')"
+WORKDIR /app
+COPY spectra_ink spectra_ink
+CMD ["python", "-u", "-m", "spectra_ink.worker"]

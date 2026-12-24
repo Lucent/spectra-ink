@@ -1,0 +1,23 @@
+name: emdx
+services:
+  server:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports: ["192.168.1.10:8086:80"]
+    env_file: .env            # SAMSUNG_EINK
+    environment:
+      TZ: Etc/UTC
+      BASE_URL: http://192.168.1.10:8086
+      PANELS: '{"1": "192.168.1.20"}'
+    volumes: ["data:/data"]
+  art:                        # reachable only from the server
+    build: {context: ., dockerfile: Dockerfile.art}
+    init: true
+    restart: unless-stopped
+    devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]    # Intel GPU
+    environment: {ART_ARGS: "--tile 384 --steps 64 --sweeps 120"}   # tile: fits 4 GB
+    mem_limit: 12g
+    cpus: 8
+volumes:
+  data:
