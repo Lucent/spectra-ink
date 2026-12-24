@@ -1,4 +1,5 @@
-import json, os, sys, unittest, numpy as np
+import io, json, os, tempfile, threading, unittest, urllib.error, urllib.request, numpy as np
+from http.server import ThreadingHTTPServer
 from unittest import mock
 from PIL import Image
 from spectra_ink import inks, mdc
@@ -17,10 +18,31 @@ class Ink(unittest.TestCase):
         n, t = dither(s.im), gamut(s.im); lock = np.zeros((96, 96), bool); lock[:, :20] = True; r = refine(n, t, lock=lock)
         s.assertLess(seen(r, t), seen(n, t)); s.assertTrue((r[:, :20] == n[:, :20]).all())
     def test_speck_penalty_reaches_c(s): t = gamut(s.im); n = dither(s.im); s.assertTrue((refine(n, t, lam=0) != refine(n, t, lam=2)).any())
-    def test_manifest(s): m = json.loads(mdc.manifest('http://h/x.png', 'ID', 7)); c = m['schedule'][0]['contents'][0]; s.assertEqual((c['image_url'], c['file_size']), ('http://h/x.png', '7'))
+    def test_manifest(s): m = json.loads(mdc.manifest([('http://h/x.png', 'ID', 7, None)], 'M')); c = m['schedule'][0]['contents'][0]; s.assertEqual((c['image_url'], c['file_size']), ('http://h/x.png', '7'))
 class Server(unittest.TestCase):
-    def test_landscape_turns(s):
-        with mock.patch.dict(os.environ, BASE_URL='http://h', PANELS='{"A":"192.0.2.1"}'): from spectra_ink import server
-        im = Image.new('RGB', (2560, 1440), 'white'); im.paste((255, 0, 0), (0, 0, 100, 100)); s.assertEqual(server.shape(im, {}).shape, (2560, 1440, 3))
-        s.assertEqual(tuple(server.shape(im, {'landscape': '1'})[5, -5]), (255, 0, 0)); s.assertEqual(tuple(server.shape(im, {'landscape': '2'})[-5, 5]), (255, 0, 0))
+    @classmethod
+    def setUpClass(c):
+        c.d = tempfile.TemporaryDirectory()
+        with mock.patch.dict(os.environ, BASE_URL='http://h', DATA=c.d.name, PANELS='{"A":"192.0.2.1"}', ALLOW='127.0.0.0/8'):
+            from spectra_ink import server
+        c.s = server; c.web = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler); threading.Thread(target=c.web.serve_forever, daemon=True).start(); c.url = f'http://localhost:{c.web.server_port}'
+    @classmethod
+    def tearDownClass(c): c.web.shutdown(); c.web.server_close(); c.d.cleanup()
+    def call(s, path, data=None, **h):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(s.url + path, data, h), timeout=30) as r: b = r.read(); return r.status, json.loads(b) if 'json' in r.headers['Content-Type'] else b
+        except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+    def pic(s): im = Image.new('RGB', (2560, 1440), 'white'); im.paste((255, 0, 0), (0, 0, 100, 100)); b = io.BytesIO(); im.save(b, 'PNG'); return b.getvalue()
+    def test_turns(s):
+        src = s.s.Source(data=s.pic()); red = (255, 0, 0); f = lambda **q: s.s.layout(src, q)
+        s.assertEqual(f().shape, (2560, 1440, 3)); s.assertEqual(tuple(f(landscape='1')[5, -5]), red); s.assertEqual(tuple(f(turn='90')[5, -5]), red); s.assertEqual(tuple(f(turn='270')[-5, 5]), red)
+        for t in (90, 270): v = s.s.seen(s.s.convert(f(turn=str(t)), {}), t); s.assertEqual(v.size, (1280, 720)); s.assertGreater(v.getpixel((5, 5))[0], v.getpixel((5, 5))[1] + 80)      # shown upright
+    def test_upload_look_send(s):
+        c, j = s.call('/api/source?name=a.png', s.pic()); s.assertEqual((c, j['kind']), (200, 'image')); c, b = s.call(f"/api/look?source={j['source']}&turn=90"); s.assertEqual(Image.open(io.BytesIO(b)).size, (1280, 720))
+        c, r = s.call(f"/api/send?source={j['source']}&to=A&turn=90", b''); s.assertEqual(c, 202); v = s.call('/api/state')[1]['panels'][0]; s.assertEqual((v['state'], v['pending'], v['turn']), ('waiting', r[0]['id'], 90))
+        s.assertEqual(Image.open(io.BytesIO(s.call('/api/picture/A')[1])).size, (1280, 720)); s.assertEqual(Image.open(io.BytesIO(s.call(f"/c/{r[0]['id']}~2.png")[1])).size, (1440, 2560))
+    def test_refusals(s):
+        s.assertEqual(s.call('/api/source', b'junk')[0], 400); s.assertEqual(s.call('/api/find', b'', Origin='http://evil.example')[0], 403); s.assertEqual(s.call('/api/find', b'', Host='evil.example')[0], 403)
+        s.assertEqual(s.call('/api/source?url=file:///etc/passwd', b'')[0], 400); s.assertEqual(s.call('/api/send?source=x&to=A', b'')[0], 400); s.assertEqual(s.call('/api/panel/A', b'{"every":5}')[0], 400); s.assertEqual(s.call('/c/../../etc/passwd.png')[0], 404)
+    def test_settings(s): c, v = s.call('/api/panel/A', b'{"name":"Hall","mode":"deep","every":8,"at":"06:30"}'); s.assertEqual((c, v['name'], v['every'], v['apply']), (200, 'Hall', 8, ['mode', 'push'])); s.assertNotIn('pin', v)
 if __name__ == '__main__': unittest.main()

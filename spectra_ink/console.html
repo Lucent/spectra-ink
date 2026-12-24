@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Displays</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3' y='1' width='10' height='14' rx='1' fill='%23257de0'/><rect x='5' y='3' width='6' height='10' fill='white'/></svg>">
+<style>
+:root{color-scheme:light dark;--page:#f3f3f1;--card:#fff;--ink:#191919;--dim:#5f5f5f;--line:#dedede;--field:#767676;--blue:#1b64be;--mark:#257de0;--track:#cce3fd;--bad:#b3261e;--frame:#26262a}
+@media(prefers-color-scheme:dark){:root{--page:#0e0e0f;--card:#191919;--ink:#efefef;--dim:#a6a6a6;--line:#323232;--field:#8a8a8a;--blue:#84b9f3;--mark:#338ced;--track:#0e3d7e;--bad:#ff8a80;--frame:#000}}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:20px 20px 60px}h1{font-size:22px;margin:0}h2{font-size:18px;margin:0}h3{font-size:14px;margin:0 0 6px}p{margin:0}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.dim{color:var(--dim)}.small{font-size:13px}#found:not(:empty){margin-bottom:14px}.card>p:empty,.card>.row:not(:has(>:not([hidden]))){display:none}.bad{color:var(--bad)}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px;align-items:start}
+.card,#send{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}.card>*+*{margin-top:12px}
+.stage{height:236px;display:grid;place-items:center;background:var(--page);border-radius:6px}.stage img{max-height:216px;max-width:92%;border:5px solid var(--frame);border-radius:3px;display:block}
+.meter{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin:6px 0}.meter i{display:block;height:100%;background:var(--mark);border-radius:4px}.low .meter i{background:#dc3c3d}
+.row{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}.between{justify-content:space-between}
+button,select,input[type=text],input[type=url],input[type=time],input[type=password]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--field);border-radius:6px;padding:7px 10px;min-height:38px}
+button{cursor:pointer}button:hover{border-color:var(--ink)}button.go{background:#1b64be;border-color:#1b64be;color:#fff;font-weight:600}button.go:hover{background:#0f4a96}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}label{display:inline-flex;gap:6px;align-items:center}fieldset{border:0;padding:0;margin:0;min-width:0}legend{font-weight:600;font-size:14px;padding:0;margin-bottom:6px}
+summary{cursor:pointer;font-size:14px;color:var(--blue)}details>*+*,details>dl{margin-top:10px}dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-size:13px}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
+#send{margin-top:24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}#send form>*+*{margin-top:18px}
+#drop{border:2px dashed var(--field);border-radius:8px;padding:18px;text-align:center}#drop.over{border-color:var(--mark);background:var(--page)}#look{background:var(--page);border-radius:8px;min-height:380px;display:grid;place-items:center;padding:16px;text-align:center}
+#look img{max-width:100%;max-height:600px;border:8px solid var(--frame);border-radius:4px;display:block}#url{flex:1;min-width:0}svg text{fill:var(--dim);font-size:11px}
+[hidden]{display:none!important}@media(max-width:800px){#send{grid-template-columns:1fr}main{padding:14px}}
+</style>
+<main><header><h1>Displays</h1><button id="find" type="button">Find displays</button></header>
+<p id="found" class="small" role="status"></p><p id="lost" class="bad" role="alert" hidden>Can't reach the server. What you see may be out of date.</p>
+<div id="cards"></div>
+<section id="send" aria-labelledby="sh"><form><h2 id="sh">Send a picture or web page</h2>
+ <div><div id="drop"><button type="button" id="pick">Choose a file</button> <span class="dim">or drop one here</span><p class="small dim" id="fname" style="margin-top:8px">JPEG, PNG, SVG, WebP, GIF or HEIC</p><input type="file" id="file" accept="image/*,.svg,.heic" hidden></div>
+ <div class="row" style="margin-top:10px"><label for="url">Web address</label><input id="url" type="url" placeholder="https://"><button type="button" id="load">Load</button></div></div>
+ <fieldset><legend>Send to</legend><div class="row" id="to"></div></fieldset>
+ <fieldset><legend>How the display hangs</legend><div class="row"><label><input type="radio" name="hang" value="v" checked>Vertical</label><label><input type="radio" name="hang" value="h">Horizontal</label><label><input type="checkbox" id="flip">Turn it the other way up</label></div></fieldset>
+ <div class="row"><label id="lfit">Fit <select id="fit"><option value="cover">Fill the screen</option><option value="contain">Show all of it</option></select></label>
+ <label id="lcrop">Keep <select id="crop"><option value="mid">the middle</option><option value="start">the top or left</option><option value="end">the bottom or right</option></select></label>
+ <label id="lzoom" hidden>Text size <select id="zoom"><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option></select></label>
+ <label id="lrep" hidden>Update it <select id="repeat"><option value="0">never</option><option value="15">every 15 minutes</option><option value="60">every hour</option><option value="360">every 6 hours</option><option value="1440">every day</option></select></label></div>
+ <div><label>Quality <select id="quality"><option value="fast">Fast: ready in seconds</option><option value="best">Best for art and photos: about 9 minutes</option></select></label></div>
+ <div class="row"><button class="go" id="go" type="button" disabled>Send</button><span id="msg" role="status"></span></div></form>
+ <div id="look"><p class="dim">Choose a file or load an address to preview it in the display's own colors.</p></div></section></main>
+<script>
+const $=(q,e=document)=>e.querySelector(q), E=(t,p={},...c)=>{const e=document.createElement(t);for(const k in p)k in e?e[k]=p[k]:e.setAttribute(k,p[k]);e.append(...c.filter(x=>x!=null));return e}
+const MODES={awake:['Always on','New pictures show in seconds. Uses the most battery, so best on USB power.'],light:['Light sleep','Sleeps after 10 minutes and is woken over Wi-Fi when you send something.'],deep:['Deep sleep, timed wakes','Uses the least battery. New pictures and settings wait for the next wake, and the screen redraws at each one.']}
+let state=[], off=0, src=null, kind=null, seq=0, cards={}
+const clockOf=t=>new Date(t*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}), now=()=>Date.now()/1e3+off
+const day=t=>{const d=new Date(t*1e3),a=new Date(now()*1e3),n=Math.round((new Date(d).setHours(0,0,0,0)-a.setHours(0,0,0,0))/864e5);return n==0?'today':n==1?'tomorrow':n==-1?'yesterday':d.toLocaleDateString([],{weekday:n>0&&n<7?'short':undefined,month:'short',day:'numeric'})}
+const when=t=>`${day(t)} at ${clockOf(t)}`, span=h=>h<1?'under an hour':h<48?`${Math.round(h)} hour${Math.round(h)==1?'':'s'}`:`${Math.round(h/24)} days`
+const ago=t=>{const m=(now()-t)/60;return m<2?'just now':m<90?`${Math.round(m)} minutes ago`:when(t)}
+async function api(path,body,raw){let r;try{r=await fetch(path,body===undefined?{}:{method:'POST',body:raw?body:JSON.stringify(body)})}catch{throw Error("Can't reach the server.")}
+ if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'The server had a problem.');return r}
+function says(p){
+ if(!p.host)return['Not connected yet. Press its power button, then choose Find displays.']
+ if(p.pin_refused)return[`${p.error}. Enter the right PIN under Details.`,1]
+ if(p.rendering){const m=Math.ceil(9-(now()-p.since)/60);return[m>0?`Drawing in best quality, about ${m} minute${m==1?'':'s'} left`:'Drawing in best quality, nearly done']}
+ if(p.state=='failed')return[p.error,1]
+ if(p.missed)return[`Missed its wake ${when(p.missed)}. Press its power button to bring it back.`,1]
+ const wait=p.mode=='deep'&&p.next_wake?`at its next wake, ${when(p.next_wake)}`:p.link=='off'?'when it is back on Wi-Fi. Press its power button if it stays away':'as soon as it answers'
+ if(p.pending)return[p.link=='online'?'Sending the new picture':`New picture waiting. It will show ${wait}.`]
+ if(p.apply.some(a=>a!='check'))return[p.link=='online'?'Saving settings to the display':`New settings waiting. They apply ${wait}.`]
+ if(p.error)return[p.error+'. Trying again.',1]
+ if(p.state=='sent')return[now()-p.pushed_at>600?'The display took the picture request but never fetched it. Send it again.':'The display is fetching the picture',now()-p.pushed_at>600]
+ if(p.link=='online')return['Online'+(p.has_picture?', showing this picture':'')]
+ if(p.mode=='deep'&&p.next_wake)return[`Asleep. Wakes ${when(p.next_wake)}`]
+ if(p.link=='asleep')return['Asleep on Wi-Fi']
+ return[p.link?`Not on Wi-Fi${p.seen?`, last seen ${ago(p.seen)}`:''}. Press its power button to bring it back.`:'Checking']}
+function eta(p){const o=p.outlook,e=o.empty
+ if(o.kind=='power')return'On power, so it is not running down.'
+ if(o.kind=='measured')return`Empty ${o.per_day>50?when(e):'around '+day(e)}, in ${span((e-now())/3600)}. Using ${o.per_day.toFixed(1)}% a day, measured over ${span(o.hours)}. Could be ${day(o.soonest)==day(o.latest)?`${clockOf(o.soonest)} to ${clockOf(o.latest)}`:`${day(o.soonest)} to ${day(o.latest)}`}.`
+ if(o.kind=='typical')return`Typically lasts about ${span((e-now())/3600)} more in this mode. Your own figure appears after a few hours' use.`
+ return o.kind=='learning'?'Working out how long it lasts. Needs a 2% drop on battery.':''}
+function card(p){
+ const c={}, id=p.id, act=(b,f)=>async()=>{b.disabled=true;c.note.textContent='';c.note.className='small';try{await f();await poll()}catch(e){c.note.textContent=e.message;c.note.className='small bad'}b.disabled=false}
+ c.img=E('img',{alt:'',hidden:true});c.none=E('p',{className:'dim small'});c.name=E('h2');c.say=E('p',{className:'small'});c.pct=E('strong');c.fill=E('i');c.eta=E('p',{className:'small dim'});c.note=E('p',{className:'small',role:'status'})
+ c.mode=E('select',{},...Object.entries(MODES).map(([v,[t]])=>E('option',{value:v,textContent:t})));c.why=E('p',{className:'small dim'})
+ c.every=E('select',{},...[1,2,3,4,6,8,12,24].map(h=>E('option',{value:h,textContent:h==24?'day':h==1?'hour':`${h} hours`})));c.at=E('input',{type:'time'});c.timed=E('div',{className:'row'},E('label',{},'Wake every ',c.every),E('label',{},'including at ',c.at))
+ c.nm=E('input',{type:'text',maxLength:40});c.clean=E('input',{type:'time'});c.pin=E('input',{type:'password',inputMode:'numeric',maxLength:6,autocomplete:'off',size:8,placeholder:'unchanged'});c.dl=E('dl')
+ c.save=E('button',{type:'button',textContent:'Save changes',hidden:true});c.undo=E('button',{type:'button',textContent:'Undo',hidden:true})
+ const fields=[['mode',c.mode],['every',c.every],['at',c.at],['name',c.nm],['cleaning',c.clean]]
+ c.dirty=()=>fields.some(([k,e])=>String(c.p[k])!=e.value)||c.pin.value
+ c.fill_in=()=>{for(const[k,e]of fields)e.value=c.p[k];c.pin.value='';c.edit()}
+ c.edit=()=>{c.timed.hidden=c.mode.value!='deep';c.why.textContent=MODES[c.mode.value][1];c.save.hidden=c.undo.hidden=!c.dirty()}
+ for(const e of[...fields.map(f=>f[1]),c.pin])e.addEventListener('input',c.edit)
+ c.save.onclick=act(c.save,async()=>{const j={name:c.nm.value,mode:c.mode.value,every:+c.every.value,at:c.at.value,cleaning:c.clean.value};if(c.pin.value)j.pin=c.pin.value;c.p=await(await api('/api/panel/'+id,j)).json();c.fill_in()});c.undo.onclick=()=>c.fill_in()
+ const btn=(t,f)=>{const b=E('button',{type:'button',textContent:t});b.onclick=act(b,f);return b}
+ c.stop=btn('Stop updating',()=>api('/api/panel/'+id,{stop_repeat:true}));c.rep=E('p',{className:'small',hidden:true});c.repx=E('span');c.rep.append(c.repx,' ',c.stop)
+ c.chart=E('div');const hist=E('details',{},E('summary',{textContent:'Battery history'}),c.chart);hist.ontoggle=()=>hist.open&&history(id,c.chart)
+ c.live=E('div',{},E('div',{className:'row between'},E('span',{textContent:'Battery'}),c.pct),c.meter=E('div',{className:'meter'},c.fill),c.eta)
+ c.ctl=E('div',{},E('h3',{textContent:'Sleep and wake'}),c.mode,c.why,c.timed);[c.why,c.timed].forEach(e=>e.style.marginTop='8px');c.mode.setAttribute('aria-label','Sleep and wake');c.mode.style.width='100%'
+ c.more=E('details',{},E('summary',{textContent:'Details'}),E('div',{className:'row'},E('label',{},'Name ',c.nm)),E('div',{className:'row'},E('label',{},'Daily screen cleaning ',c.clean)),E('div',{className:'row'},E('label',{},'PIN ',c.pin)),c.dl,E('div',{className:'row'},btn('Check now',()=>api('/api/panel/'+id,{action:'check'})),btn('Redraw to clear ghosting',()=>api('/api/panel/'+id,{action:'redraw'}))))
+ c.root=E('article',{className:'card'},E('div',{className:'stage'},c.img,c.none),E('div',{},c.name,c.say),c.rep,c.live,c.ctl,hist,c.more,E('div',{className:'row'},c.save,c.undo),c.note);c.hist=hist;c.p=p;c.fill_in();return c}
+function draw(){
+ for(const p of state){let c=cards[p.id];if(!c){c=cards[p.id]=card(p);$('#cards').append(c.root)}
+  const clean=!c.dirty();c.p=p;if(clean&&!c.root.contains(document.activeElement?.matches('input,select')?document.activeElement:null))c.fill_in();else c.edit()
+  c.name.textContent=p.name;const[t,bad]=says(p);c.say.textContent=t;c.say.className='small'+(bad?' bad':'')
+  const pic=p.pending||p.current;if(pic!=c.pic||c.img.hidden==!!pic){c.pic=pic;c.img.hidden=!pic;if(pic){c.img.src=`/api/picture/${p.id}?${pic}`;c.img.alt=`Picture on ${p.name}`;c.img.onerror=()=>{c.img.hidden=true;c.none.textContent='Picture not available'}}}c.none.textContent=pic?'':p.host?'Nothing sent yet':'Not connected'
+  const b=p.status.battery;c.live.hidden=b==null;c.ctl.hidden=c.hist.hidden=!p.host;c.more.hidden=!p.host
+  if(b!=null){c.pct.textContent=`${b}%${{usb:', on USB',ac:', plugged in',wireless:', wireless charging'}[p.status.source]||''}`;c.fill.style.width=b+'%';c.live.className=b<=15&&p.status.source=='battery'?'low':'';c.eta.textContent=eta(p)}
+  const r=p.repeat;c.rep.hidden=!r;if(r)c.repx.textContent=(r.error?`Could not update ${r.url}: ${r.error}. `:`Showing ${r.url}, ${p.mode=='deep'?'updated at each wake':'checked '+({15:'every 15 minutes',60:'every hour',360:'every 6 hours',1440:'every day'}[r.minutes]||`every ${r.minutes} minutes`)}. `)
+  c.dl.replaceChildren(...[['Address',p.host],['Serial',p.serial],['Firmware',p.status.firmware],['Battery read',p.status_at?ago(p.status_at):null]].filter(x=>x[1]).flatMap(([k,v])=>[E('dt',{textContent:k}),E('dd',{textContent:v})]))}
+ const to=$('#to'),on=state.filter(p=>p.host);if(to.dataset.k!=on.map(p=>p.id+p.name)){const was=new Set([...to.querySelectorAll(':checked')].map(e=>e.value));to.dataset.k=on.map(p=>p.id+p.name)
+  to.replaceChildren(...on.map((p,i)=>E('label',{},E('input',{type:'checkbox',value:p.id,checked:was.size?was.has(p.id):i==0,onchange:e=>{if(e.target.checked)hang(p);ready()}}),p.name)));if(!was.size&&on[0])hang(on[0]);ready()}}
+function hang(p){const h=p.turn==90||p.turn==270,had=turn();$(`[name=hang][value=${h?'h':'v'}]`).checked=true;$('#flip').checked=p.turn>=180;if(src&&had!=turn())look()}
+const turn=()=>($('[name=hang]:checked').value=='h'?90:0)+($('#flip').checked?180:0), targets=()=>[...document.querySelectorAll('#to :checked')].map(e=>e.value)
+function ready(){const n=targets();$('#go').disabled=!src||!n.length;$('#go').textContent=n.length>1?`Send to ${n.length} displays`:n.length?`Send to ${state.find(p=>p.id==n[0]).name}`:'Send'}
+const opts=()=>{const o={source:src,turn:turn(),fit:$('#fit').value,crop:$('#crop').value};if(kind=='page')o.zoom=$('#zoom').value;return new URLSearchParams(o)}
+async function look(){if(!src)return;const n=++seq,box=$('#look');say('Drawing the preview');box.style.opacity=.5;try{const b=await(await api('/api/look?'+opts())).blob();if(n!=seq)return;const old=$('img',box);if(old)URL.revokeObjectURL(old.src);box.replaceChildren(E('img',{src:URL.createObjectURL(b),alt:'Preview in the display\'s colors'}));say('')}catch(e){if(n==seq)say(e.message,1)}if(n==seq)box.style.opacity=1}
+const say=(t,bad)=>{$('#msg').textContent=t;$('#msg').className=bad?'bad':''}
+async function take(path,body,label){say('Loading');src=null;ready();const n=++seq;try{const r=await(await api(path,body,1)).json();if(n!=seq)return;src=r.source;kind=r.kind;$('#fname').textContent=label;const pg=kind=='page';$('#lzoom').hidden=$('#lrep').hidden=!pg;$('#lfit').hidden=$('#lcrop').hidden=pg;if(pg)$('#quality').value='fast';ready();look()}catch(e){if(n==seq)say(e.message,1)}}
+const file=f=>f&&take('/api/source?name='+encodeURIComponent(f.name),f,f.name);$('#pick').onclick=()=>$('#file').click();$('#file').onchange=e=>{file(e.target.files[0]);e.target.value=''}
+const drop=$('#drop');addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});addEventListener('dragleave',e=>e.relatedTarget||drop.classList.remove('over'));addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');file(e.dataTransfer.files[0])})
+addEventListener('paste',e=>{if(e.clipboardData.files[0]){e.preventDefault();file(e.clipboardData.files[0])}})
+const load=()=>{let u=$('#url').value.trim();if(!u)return;if(!/^https?:\/\//i.test(u))u='http://'+u;$('#url').value=u;take('/api/source?url='+encodeURIComponent(u),'',u)};$('#load').onclick=load;$('#url').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();load()}}
+for(const e of document.querySelectorAll('[name=hang],#flip,#fit,#crop,#zoom'))e.addEventListener('change',look)
+$('#go').onclick=async()=>{const o=opts();o.set('to',targets());o.set('quality',$('#quality').value);if(kind=='page')o.set('repeat',$('#repeat').value);$('#go').disabled=true;say('Sending');try{await api('/api/send?'+o,'',1);say(o.get('quality')=='best'?'Drawing it now. It will appear on its own in about 9 minutes.':targets().every(i=>state.find(p=>p.id==i).link=='online')?'Sent. The screen takes about half a minute to redraw.':'Saved. A display that is asleep will show it when it next wakes; its card says when.');await poll()}catch(e){say(e.message,1)}ready()}
+$('#find').onclick=async e=>{const b=e.target,o=$('#found');b.disabled=true;o.textContent='Looking for displays that are awake';try{const l=await(await api('/api/find',{})).json(),nu=l.filter(x=>!x.panel);o.replaceChildren(nu.length?'':l.length?'No new displays. Press the power button on the one you want to add, wait a minute, then try again.':'No displays are awake. Press the power button on one, wait a minute, then try again.',...nu.map(x=>{const pin=E('input',{type:'password',maxLength:6,size:8,autocomplete:'off',placeholder:'same PIN'}),a=E('button',{type:'button',textContent:'Add it'}),m=E('span',{className:'bad'});a.onclick=async()=>{a.disabled=true;m.textContent='';try{await api('/api/add',{host:x.host,pin:pin.value});o.textContent='Added.';await poll()}catch(e){m.textContent=e.message;a.disabled=false}};return E('span',{className:'row'},`Found a display at ${x.host}`,E('label',{},'PIN ',pin),a,m)}))}catch(x){o.textContent=x.message}b.disabled=false}
+async function history(id,box){let d;try{d=await(await api('/api/battery/'+id)).json()}catch(e){box.textContent=e.message;return}
+ if(d.length<2){box.textContent='Not enough readings yet.';box.className='small dim';return}
+ const W=300,H=110,L=38,B=18,t0=d[0][0],t1=Math.max(d.at(-1)[0],t0+3600),x=t=>L+(t-t0)/(t1-t0)*(W-L-6),y=v=>6+(100-v)/100*(H-B-6),N=(t,a,...c)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)e.setAttribute(k,a[k]);e.append(...c);return e}
+ const s=N('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',role:'img','aria-label':`Battery from ${d[0][1]}% ${when(t0)} to ${d.at(-1)[1]}% ${when(d.at(-1)[0])}`});for(const v of[0,50,100])s.append(N('line',{x1:L,x2:W-6,y1:y(v),y2:y(v),stroke:'var(--line)'}),N('text',{x:L-5,y:y(v)+4,'text-anchor':'end'},v+'%'))
+ s.append(N('text',{x:L,y:H-3},day(t0)),N('text',{x:W-6,y:H-3,'text-anchor':'end'},clockOf(d.at(-1)[0])),N('polyline',{points:d.map(p=>x(p[0])+','+y(p[1])).join(' '),fill:'none',stroke:'var(--mark)','stroke-width':2,'stroke-linejoin':'round'}))
+ const dot=N('circle',{r:4,fill:'var(--mark)',stroke:'var(--card)','stroke-width':2}),tip=E('p',{className:'small dim'}),at=p=>{dot.setAttribute('cx',x(p[0]));dot.setAttribute('cy',y(p[1]));tip.textContent=`${p[1]}% ${when(p[0])}${p[2]=='battery'?'':', on power'}`};s.append(dot);at(d.at(-1))
+ s.onpointermove=e=>{const r=s.getBoundingClientRect(),t=t0+((e.clientX-r.left)/r.width*W-L)/(W-L-6)*(t1-t0);at(d.reduce((a,b)=>Math.abs(b[0]-t)<Math.abs(a[0]-t)?b:a))};s.onpointerleave=()=>at(d.at(-1));box.className='';box.replaceChildren(s,tip)}
+async function poll(){try{const j=await(await api('/api/state')).json();off=j.now-Date.now()/1e3;state=j.panels;$('#lost').hidden=true;draw()}catch{$('#lost').hidden=false}}
+poll();setInterval(()=>document.hidden||poll(),4000);document.onvisibilitychange=()=>document.hidden||poll()
+</script></html>

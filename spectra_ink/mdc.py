@@ -1,42 +1,55 @@
-#!/usr/bin/env python3
-"""Samsung EMDX control over Secure MDC (TCP 1515). PIN = SAMSUNG_EINK in .env.
-python -m spectra_ink.mdc HOST status | awake
-(awake = never auto-sleep, network standby on, no sleep after updates)
-One session at a time; exactly one PIN attempt per run (the panel locks after 5 wrong ones)."""
+"""Samsung EMDX control over Secure MDC (TCP 1515).  python -m spectra_ink.mdc HOST status     PIN = SAMSUNG_EINK, from the environment or .env.
+One session at a time; exactly one PIN attempt per connection (the panel locks after 5 wrong ones)."""
 import json, os, pathlib, re, socket, ssl, sys, time
 
-NAMES = {'player': {1: 'custom_app', 3: 'usb', 4: 'mobile', 5: 'vxt'}, 'mode': {0x24: 'vivid', 0x25: 'text', 0x22: 'custom'}}
-SLEEP = {0: 'never', 6: '5 min', 7: '10 min', 8: '20 min', 9: '30 min', 10: '60 min'}
+class Error(Exception): pass
+class PinRefused(Error): pass
+SLEEP = {0: 0, 6: 5, 7: 10, 8: 20, 9: 30, 10: 60}            # code -> minutes, 0 = never
+SOURCE = {0: 'battery', 1: 'ac', 2: 'usb', 3: 'wireless'}
 
 def pin():
     if re.fullmatch(r'\d{6}', p := os.environ.get('SAMSUNG_EINK', '')): return p
-    m = re.search(r'^SAMSUNG_EINK=["\']?(\d{6})["\']?\s*$', (pathlib.Path(__file__).resolve().parent.parent / '.env').read_text(), re.M)
-    return m[1] if m else sys.exit('SAMSUNG_EINK is not a 6-digit PIN')
+    f = pathlib.Path(__file__).resolve().parent.parent / '.env'; m = f.exists() and re.search(r'^SAMSUNG_EINK=["\']?(\d{6})', f.read_text(), re.M)
+    if not m: raise Error('SAMSUNG_EINK is not set to a 6-digit PIN')
+    return m[1]
+def probe(host, port=1515, timeout=3):
+    """'online' answers; 'asleep' is on Wi-Fi but silent; 'off' is not on the network. Sends nothing, so it costs no PIN attempt."""
+    try: socket.create_connection((host, port), timeout).close(); return 'online'
+    except (TimeoutError, ConnectionRefusedError): return 'asleep'
+    except OSError: return 'off'
+def wake(host, mac):
+    """Wake-on-LAN straight to the panel's address: works in light sleep only."""
+    p = b'\xff' * 6 + bytes.fromhex(mac.replace(':', '')) * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        for _ in range(3): s.sendto(p, (host, 9)); time.sleep(.1)
 
 class MDC:
-    def __init__(self, host):
-        s = socket.create_connection((host, 1515), 6)
-        if b'MDCSTART<<TLS>>' not in self._until(s): sys.exit('unexpected banner')
-        c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        c.check_hostname, c.verify_mode = False, ssl.CERT_NONE   # self-signed on the panel
-        c.set_ciphers('DEFAULT:@SECLEVEL=0')
-        self.s = c.wrap_socket(s); self.s.settimeout(8)
-        self.s.sendall(pin().encode())
-        r = self._until(self.s)
-        if b'PASS' not in r: sys.exit(f'login refused: {r!r} - do not retry blindly')
+    def __init__(self, host, code=None, port=1515):
+        code = code or pin(); s = socket.create_connection((host, port), 6)
+        try:
+            if b'MDCSTART<<TLS>>' not in self._until(s): raise Error('not a Samsung display')
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            c.check_hostname, c.verify_mode = False, ssl.CERT_NONE   # self-signed on the panel
+            c.set_ciphers('DEFAULT:@SECLEVEL=0')
+            self.s = s = c.wrap_socket(s); s.settimeout(8); s.sendall(code.encode()); r = self._until(s)
+            if b'FAIL' in r: raise PinRefused('PIN refused' + (', and the display has locked PIN entry' if b'0x02' in r else ''))
+            if b'PASS' not in r: raise Error(f'unexpected login answer {r!r}')
+        except BaseException: s.close(); raise
+    def __enter__(self): return self
+    def __exit__(self, *a): self.s.close()
     @staticmethod
     def _until(s):
         b = b''
         while b'>>' not in b:
             d = s.recv(1)
-            if not d: sys.exit(f'closed by panel after {b!r}')
+            if not d: raise Error(f'closed by the display after {b!r}')
             b += d
         return b
     def _n(self, n):
         b = b''
         while len(b) < n:
             d = self.s.recv(n - len(b))
-            if not d: raise OSError('closed by panel')
+            if not d: raise Error('closed by the display')
             b += d
         return b
     def cmd(self, c, *data):
@@ -45,40 +58,47 @@ class MDC:
         self.s.sendall(b'\xaa' + body + bytes([sum(body) & 255]))
         while True:
             h = self._n(4); p = self._n(h[3] + 1)
-            if h[:2] != b'\xaa\xff' or (sum(h[1:]) + sum(p[:-1])) & 255 != p[-1]: raise OSError('bad frame')
+            if h[:2] != b'\xaa\xff' or (sum(h[1:]) + sum(p[:-1])) & 255 != p[-1]: raise Error('bad frame')
             if p[1] != c: continue
-            if p[0] != 0x41: raise ValueError('NAK ' + p[2:-1].hex())
+            if p[0] != 0x41: raise Error('refused ' + p[2:-1].hex())
             return p[2:-1]
+
+    def show(self, url): u = url.encode(); self.cmd(0xC7, 0x53, 0x80, len(u), *u)
+    def redraw(self): self.cmd(0x1B, 0xB0, 0, 0)                      # full refresh, clears ghosting
+    def set_mode(self, mode):
+        """awake: never sleeps. light: sleeps after 10 min, Wake-on-LAN works. deep: off Wi-Fi between playlist changes."""
+        self.cmd(0xB5, int(mode != 'deep')); self.cmd(0xC6, 0x81, {'awake': 0, 'light': 7, 'deep': 6}[mode]); self.cmd(0xC7, 0x53, 1, int(mode == 'deep'))
+        got = self.status(); want = (mode != 'deep', {'awake': 0, 'light': 10, 'deep': 5}[mode], mode == 'deep')
+        if (got.get('standby'), got.get('auto_sleep'), got.get('sleep_after_update')) != want: raise Error(f'the display did not keep the {mode} setting')
+    def set_cleaning(self, hhmm): h, m = map(int, hhmm.split(':')); self.cmd(0x1B, 0xB0, 0x80, 2, h, m)
+    def status(self):
+        o = {}
+        for k, (c, d, f) in STATUS.items():
+            try: o[k] = f(self.cmd(c, *d))
+            except (Error, IndexError, ValueError): pass          # a field this model or state doesn't answer
+        return o
 
 txt = lambda p: p.split(b'\0')[0].decode(errors='replace').strip()
 STATUS = {
-    'name': (0x67, (), txt), 'serial': (0x0B, (), txt), 'firmware': (0x0E, (), txt), 'model': (0x8A, (), txt),
-    'battery': (0x1B, (0x73,), lambda p: f'{p[4]}% charging={p[1] == 1} source={ {0: "battery", 1: "ac", 2: "usb", 3: "wireless"}.get(p[6]) if len(p) > 6 else "?"}'),
-    'network_standby': (0xB5, (), lambda p: p[0] == 1),
-    'auto_sleep': (0xC6, (0x81,), lambda p: f'{p[2] << 8 | p[3]} min' if p[1] == 0xF0 else SLEEP.get(p[1], p.hex())),
+    'serial': (0x0B, (), txt), 'firmware': (0x0E, (), txt),
+    'battery': (0x1B, (0x73,), lambda p: p[4]),
+    'source': (0x1B, (0x73,), lambda p: SOURCE.get(p[6])),       # the panel's own "charging" flag reads False while charging: ignored
+    'mac': (0x1B, (0x81,), lambda p: next(iter(re.findall(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', p.decode(errors='replace').lower())), None) or (':'.join(f'{b:02x}' for b in p[-6:]) if len(p) >= 7 else None)),
+    'standby': (0xB5, (), lambda p: p[0] == 1),
+    'auto_sleep': (0xC6, (0x81,), lambda p: p[2] << 8 | p[3] if p[1] == 0xF0 else SLEEP.get(p[1])),
     'sleep_after_update': (0xC7, (0x53,), lambda p: p[1:3] == b'\1\1'),
-    'player': (0xC7, (0x81,), lambda p: NAMES['player'].get(p[1], p.hex())),
-    'portrait': (0xC8, (0x81,), lambda p: p[1] == 1),
-    'picture_mode': (0x71, (), lambda p: NAMES['mode'].get(p[0], p.hex())),
-    'daily_cleaning': (0x1B, (0xB0,), lambda p: '%02d:%02d' % tuple(p[p.index(0x81) + 2:][:2])),
+    'player': (0xC7, (0x81,), lambda p: {1: 'custom_app', 3: 'usb', 4: 'mobile', 5: 'vxt'}.get(p[1])),
+    'cleaning': (0x1B, (0xB0,), lambda p: '%02d:%02d' % tuple(p[p.index(0x81) + 2:][:2])),
 }
-def status(m):
-    for k, (c, d, f) in STATUS.items():
-        try: v = f(m.cmd(c, *d))
-        except (ValueError, IndexError) as e: v = f'n/a ({e})'
-        print(f'  {k:19}{v}', flush=True)
-
-def manifest(url, fid, size):
-    return json.dumps({'schedule': [{'start_date': '1970-01-01', 'stop_date': '2999-12-31', 'start_time': '00:00:00', 'contents': [{
-        'image_url': url, 'file_id': fid, 'file_path': f'/home/owner/content/Downloads/vxtplayer/epaper/mobile/contents/{fid}/{fid}.png',
-        'duration': 91326, 'file_size': str(size), 'file_name': fid + '.png'}]}], 'name': 'emdx', 'version': 1, 'create_time': time.strftime('%Y-%m-%d %H:%M:%S'),
-        'id': fid, 'program_id': 'com.samsung.ios.ePaper', 'content_type': 'ImageContent', 'deploy_type': 'MOBILE'}).replace('/', '\\/').encode()
+def manifest(items, mid):
+    """items = [(url, file id, bytes, seconds or None)]. Several items play as a loop, each for its own time, counted from the push."""
+    c = [{'image_url': u, 'file_id': f, 'file_path': f'/home/owner/content/Downloads/vxtplayer/epaper/mobile/contents/{f}/{f}.png',
+          'duration': 91326 if t is None else int(t * 1000), 'file_size': str(n), 'file_name': f + '.png'} for u, f, n, t in items]
+    return json.dumps({'schedule': [{'start_date': '1970-01-01', 'stop_date': '2999-12-31', 'start_time': '00:00:00', 'contents': c}], 'name': 'emdx', 'version': 1,
+        'create_time': time.strftime('%Y-%m-%d %H:%M:%S'), 'id': mid, 'program_id': 'com.samsung.ios.ePaper',
+        'content_type': 'ImageContent' if len(c) == 1 else 'PlaylistContent', 'deploy_type': 'MOBILE'}).replace('/', '\\/').encode()
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3 or sys.argv[2] not in ('status', 'awake'): sys.exit(__doc__)
-    m = MDC(sys.argv[1]); print('logged in'); status(m)
-    if sys.argv[2] == 'awake':
-        for label, c in (('standby on', (0xB5, 1)), ('auto-sleep never', (0xC6, 0x81, 0)), ('no sleep after update', (0xC7, 0x53, 1, 0))):
-            try: m.cmd(*c); print('set', label)
-            except ValueError as e: print('REFUSED', label, e)
-        print('now:'); status(m)
+    if len(sys.argv) != 3 or sys.argv[2] != 'status': sys.exit(__doc__)
+    with MDC(sys.argv[1]) as m:
+        for k, v in m.status().items(): print(f'  {k:19}{v}')

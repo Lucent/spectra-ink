@@ -4,12 +4,24 @@ Drives Samsung EMDX color e-paper (EM32DX, 32", 1440 × 2560) without Samsung's 
 
 ![The Great Wave: original, plain dithering, this renderer (simulated at 0.8 m)](examples/great-wave.jpg)
 
-## Send something
+## Console
+
+`http://SERVER:8086/` shows every display: its picture, battery and time left, sleep mode, and next wake. Send it a file (JPEG, PNG, SVG, WebP, GIF, HEIC) or a web address, vertical or horizontal, with a preview in the display's own inks. A web page can keep itself up to date.
+
+| Mode | Battery | New pictures |
+|---|---|---|
+| Always on | most; for USB power | in seconds |
+| Light sleep | about 1.5 % an hour on another owner's panel | after a Wake-on-LAN |
+| Deep sleep, timed wakes | least; Samsung claims 80 days at one update a day | at the next wake: every 1 to 24 hours, through a time you pick |
+
+Time left is measured from the display's own readings once it has dropped 2 % on battery in the current mode; before that it is a published figure or blank.
+
+## Send from a script
 
 ```sh
 curl --data-binary @photo.jpg 'http://SERVER:8086/show?panel=ID'                          # seconds
 curl --data-binary @art.jpg 'http://SERVER:8086/show?panel=ID&landscape=1&quality=best'   # minutes; every dot placed by the Arc
-curl -X POST 'http://SERVER:8086/page?panel=ID&url=http://…'                              # web page, 1440 × 2560 CSS px
+curl -X POST 'http://SERVER:8086/page?panel=ID&url=http://…'                              # web page
 curl http://SERVER:8086/status
 ```
 
@@ -20,7 +32,7 @@ curl http://SERVER:8086/status
 | `chroma=1.2` | richer color (fast path only) |
 | `quality=best` | art renderer. Not for text, charts or flat color: a regular grid is better there |
 
-`/preview/ID.png` simulates the look. Pixels already in a pure ink code (`000000 FFFFFF FF0000 FFFF00 00FF00 0000FF`) at the panel's size pass through the fast path untouched, so finished artwork can be sent as is. Only `192.168.1.0/24` may post.
+`/preview/ID.png` simulates the look. Pixels already in a pure ink code (`000000 FFFFFF FF0000 FFFF00 00FF00 0000FF`) at the panel's size pass through the fast path untouched, so finished artwork can be sent as is. Only `192.168.1.0/24` may use the console.
 
 ## Run
 
@@ -30,13 +42,13 @@ Runs from a clone of this repo with the panel PIN in `.env` (see `.env.example`)
 git pull && docker compose up -d --build
 ```
 
-`server` is small. `art` is about 8 GB because it carries PyTorch and Intel's compute runtime, and uses the Arc A310 only while rendering. Panels are listed in `compose.yml`. A refused PIN stops all pushes until the server restarts, because the panel locks after five wrong tries.
+`server` is small. `art` is about 8 GB because it carries PyTorch and Intel's compute runtime, and uses the Arc A310 only while rendering. `PANELS` in `compose.yml` only seeds the first start; after that the console's settings in the data volume win. A refused PIN stops all contact with that display until a new PIN is entered, because it locks after five wrong tries. `HOSTS` lists the names the console may be opened under.
 
 On another machine, `python -m spectra_ink.art IN OUT.png --box 0,0.06,1,0.897` uses CUDA, Intel or the CPU, whichever it finds; it needs torch, torchvision, numpy, pillow and a C compiler. Tests: `python -m unittest discover -s tests`.
 
 ## Add a panel
 
-Set it up once in Samsung's app, on a network that can reach the server, with content source *Mobile*. Then `python -m spectra_ink.mdc HOST awake` keeps it awake for testing, and `HOST status` shows serial and battery. Add it to `PANELS`.
+Set it up once in Samsung's app, on a network that can reach the server, with content source *Mobile*. Press its power button and choose *Find displays* in the console.
 
 ## Inside
 
@@ -44,7 +56,8 @@ Set it up once in Samsung's app, on a network that can reach the server, with co
 |---|---|
 | `spectra_ink/inks.py`, `fs.c` | measured inks, gamut mapping, fast dithering, flat two-ink mixes |
 | `spectra_ink/art.py`, `dbs.c` | the art renderer |
-| `spectra_ink/server.py`, `worker.py` | HTTP server, GPU worker |
+| `spectra_ink/server.py`, `console.html`, `worker.py` | HTTP server, its page, GPU worker |
+| `spectra_ink/panels.py` | per-display state, wake schedule, battery outlook |
 | `spectra_ink/mdc.py` | panel control protocol |
 | `tools/` | calibration charts; a periodic table in flat ink mixes |
 | [docs/method.md](docs/method.md) | how the rendering works, what was tried, papers |
@@ -53,4 +66,4 @@ Set it up once in Samsung's app, on a network that can reach the server, with co
 ## Open
 
 - Ink bleed between neighboring dots is not modeled. It needs close-up photos of a dot test chart on the real panel (Baqai 2003 measures all neighborhoods).
-- Battery use: panels are set never to sleep.
+- Light and deep sleep are built from other owners' findings and tested against a fake panel only, not yet on a real one.

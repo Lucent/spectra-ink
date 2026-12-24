@@ -9,7 +9,7 @@ services:
     environment:
       TZ: Etc/UTC
       BASE_URL: http://192.168.1.10:8086
-      PANELS: '{"1": "192.168.1.20"}'
+      PANELS: '{"1": {"host": "192.168.1.20", "mac": "02:11:22:33:44:55", "name": "Display 1"}, "2": {"mac": "02:11:22:33:44:66", "name": "Display 2"}, "3": {"mac": "02:11:22:33:44:77", "name": "Display 3"}}'   # first start only; then the console's own settings in /data
     volumes: ["data:/data"]
   art:                        # reachable only from the server
     build: {context: ., dockerfile: Dockerfile.art}

@@ -1,0 +1,67 @@
+import datetime as dt, json, tempfile, unittest
+from spectra_ink import mdc
+from spectra_ink.panels import Fleet, drain, wakes
+T = dt.datetime(2026, 12, 24, 18, 30).timestamp(); H = 3600; hm = lambda t: dt.datetime.fromtimestamp(t).strftime('%d %H:%M')
+class Fake:
+    """Stands in for a panel; remembers what it was told."""
+    link = 'online'; refuse = False
+    def __init__(s): s.st = dict(serial='S1', mac='aa:bb:cc:dd:ee:ff', battery=80, source='battery', standby=True, auto_sleep=0, sleep_after_update=False); s.log = []; s.logins = 0; s.wols = 0
+    def connect(s, host, pin):
+        s.logins += 1
+        if s.refuse: raise mdc.PinRefused('PIN refused')
+        return s
+    def __enter__(s): return s
+    def __exit__(s, *a): pass
+    def status(s): return dict(s.st)
+    def set_mode(s, m): s.log.append(('mode', m)); s.st['standby'] = m != 'deep'
+    def set_cleaning(s, t): s.log.append(('cleaning', t))
+    def redraw(s): s.log.append(('redraw',))
+    def show(s, url): s.log.append(('show', url))
+class Panels(unittest.TestCase):
+    def setUp(s):
+        s.d = tempfile.TemporaryDirectory(); s.fake = Fake(); s.f = Fleet(s.d.name, 'http://h', {'A': {'host': '192.0.2.1'}, 'B': {'mac': '11:22:33:44:55:66'}}); s.wire(s.f); s.p = s.f.panels['A']
+        for n in 'XY': (s.f.data / f'{n}.png').write_bytes(b'12345')
+    def wire(s, f): f.probe = lambda h: s.fake.link; f.connect = s.fake.connect; f.wol = lambda h, m: setattr(s.fake, 'wols', s.fake.wols + 1)
+    def tearDown(s): s.d.cleanup()
+    def step(s, t): s.p.next_probe = 0; s.p.step(t)
+    def sent(s): u = [a[1] for a in s.fake.log if a[0] == 'show'][-1]; return json.loads((s.f.data / u.rsplit('/', 1)[1]).read_text())
+    def shows(s): return sum(a[0] == 'show' for a in s.fake.log)
+    def test_awake_push(s):
+        s.p.show('X'); s.step(T); s.assertEqual((s.p.run['state'], s.p.run['pending']), ('sent', None)); c = s.sent()['schedule'][0]['contents']; s.assertEqual((len(c), c[0]['duration']), (1, 91326))
+        s.p.fetched('192.0.2.9', 'X'); s.assertEqual(s.p.run['state'], 'sent'); s.p.fetched('192.0.2.1', 'X'); s.assertEqual(s.p.run['state'], 'shown'); s.step(T + 400); s.assertEqual(s.shows(), 1)
+    def test_retries_then_stops(s):
+        s.p.show('X')
+        for i in range(12): s.step(T + 200 * i)
+        s.assertEqual(s.shows(), 4)
+    def test_deep_wakes_and_resends(s):
+        s.p.show('X'); s.step(T); s.p.fetched('192.0.2.1', 'X'); s.p.set(mode='deep', every=6, at='06:00'); s.step(T + 10)
+        s.assertIn(('mode', 'deep'), s.fake.log); m = s.sent(); d = [c['duration'] / 1000 for c in m['schedule'][0]['contents']]; s.assertEqual(m['content_type'], 'PlaylistContent')
+        s.assertEqual(hm(T + 10 + d[0]), '25 00:00'); s.assertEqual(d[1:], [6 * H] * 3); s.assertEqual(len({c['file_id'] for c in m['schedule'][0]['contents']}), 4)
+        s.fake.link = 'off'; s.p.show('Y'); s.step(T + 3 * H); s.assertEqual((s.shows(), s.p.run['state']), (2, 'waiting'))
+        s.fake.link = 'online'; w = s.p.run['next_wake']; s.step(w + 15); s.assertEqual((s.p.run['current'], hm(s.p.run['next_wake'])), ('Y', '25 06:00'))
+        s.step(w + 60); s.assertEqual(s.shows(), 3); w = s.p.run['next_wake']; s.p.fetched('192.0.2.1', 'Y'); s.step(w + 15); s.assertEqual(s.shows(), 4)       # nothing new, still resent
+    def test_missed_wake_is_flagged_and_cleared(s):
+        s.p.show('X'); s.step(T); s.p.set(mode='deep'); s.step(T + 5); w = s.p.run['next_wake']; s.fake.link = 'off'; s.step(w + 1300); s.assertEqual(s.p.run['missed'], w); s.fake.link = 'online'; s.step(w + 5000); s.assertIsNone(s.p.run['missed'])
+    def test_settings_wait_for_a_sleeping_panel(s):
+        s.step(T); s.fake.link = 'asleep'; s.p.set(mode='light'); s.step(T + 9); s.assertEqual(s.p.run['apply'], ['mode', 'push']); s.assertEqual(s.fake.wols, 1); s.step(T + 12); s.assertEqual(s.fake.wols, 1)
+        s.fake.link = 'online'; s.step(T + 40); s.assertEqual(s.p.run['apply'], [])
+    def test_pin_refused_once(s):
+        s.fake.refuse = True; s.p.show('X')
+        for i in range(5): s.step(T + 60 * i)
+        s.assertEqual(s.fake.logins, 1); s.fake.refuse = False; s.p.set(pin='123456'); s.step(T + 999); s.assertEqual(s.p.run['state'], 'sent')
+    def test_wrong_display(s): s.step(T); s.fake.st['serial'] = 'S2'; s.p.show('X'); s.step(T + 9); s.assertEqual(s.shows(), 0); s.assertIn('different display', s.p.run['error'])
+    def test_restart_keeps_everything_and_hides_pin(s):
+        s.p.set(pin='123456', mode='deep', every=8); s.p.show('X'); f = Fleet(s.d.name, 'http://h', {'A': {'host': '192.0.2.77'}}); p = f.panels['A']; s.assertEqual((p.cfg['every'], p.run['pending'], p.cfg['host'], p.cfg['pin']), (8, 'X', '192.0.2.1', '123456')); s.assertNotIn('123456', json.dumps(p.view()))
+    def test_adopt_matches_known_mac(s): s.fake.st.update(mac='11:22:33:44:55:66', serial='S9'); s.assertEqual(s.f.adopt('192.0.2.5'), 'B'); s.assertEqual(s.f.panels['B'].cfg['host'], '192.0.2.5')
+    def test_bad_settings(s):
+        for k in ({'mode': 'x'}, {'every': 5}, {'at': '25:00'}, {'mode': 'deep', 'at': '01:05'}):
+            with s.assertRaises(ValueError): s.p.set(**k)
+        s.assertEqual(s.p.cfg['mode'], 'awake')
+    def test_wakes_skip_cleaning(s): w = [hm(t) for t in wakes(dt.datetime(2026, 12, 24, 23, 57).timestamp(), 1, '06:00', '01:00')]; s.assertEqual(w, ['25 02:00', '25 03:00', '25 04:00', '25 05:00'])
+    def test_wakes_daily(s): s.assertEqual([hm(t) for t in wakes(T, 24, '06:00', '01:00', 2)], ['25 06:00', '26 06:00'])
+class Battery(unittest.TestCase):
+    def test_measured(s): o = drain([[T + i * H, 90 - i, 'battery', 'light'] for i in range(11)], 'light', 24); s.assertEqual(o['kind'], 'measured'); s.assertAlmostEqual(o['per_day'], 24, places=3); s.assertAlmostEqual((o['empty'] - T) / H, 90, places=2); s.assertLess(o['soonest'], o['empty']); s.assertGreater(o['latest'], o['empty'])
+    def test_starts_over_after_charging_or_mode(s):
+        s.assertEqual(drain([[T, 50, 'usb', 'light'], [T + H, 90, 'battery', 'light']], 'light', 24)['kind'], 'typical'); s.assertEqual(drain([[T + i * H, 90 - i, 'battery', 'light'] for i in range(9)] + [[T + 9 * H, 80, 'battery', 'deep']], 'deep', 6)['kind'], 'learning')
+        s.assertEqual(drain([[T, 81, 'usb', 'awake']], 'awake', 24)['kind'], 'power'); s.assertEqual(drain([], 'awake', 24)['kind'], 'unknown')
+if __name__ == '__main__': unittest.main()
