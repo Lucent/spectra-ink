@@ -7,7 +7,7 @@ import datetime as dt, json, pathlib, threading, time, uuid
 from . import mdc
 MODES = ('awake', 'light', 'deep'); EVERY = (1, 2, 3, 4, 6, 8, 12, 24)
 CFG = dict(name='', host=None, mac=None, serial=None, pin=None, mode='awake', every=24, at='06:00', cleaning='01:00', turn=0, repeat=None)
-RUN = dict(current=None, pending=None, push=None, state='empty', since=None, error=None, link=None, seen=None, status={}, status_at=0, next_wake=None, apply=[], tries=0, pushed_at=0, missed=None, pin_refused=False)
+RUN = dict(current=None, pending=None, push=None, held=None, state='empty', since=None, error=None, link=None, seen=None, status={}, status_at=0, next_wake=None, apply=[], tries=0, pushed_at=0, missed=None, pin_refused=False)
 
 def clock(s):
     h, m = map(int, s.split(':'))
@@ -52,10 +52,10 @@ class Panel:
             if new['turn'] not in (0, 90, 180, 270): raise ValueError('bad orientation')
             a, c = clock(new['at']), clock(new['cleaning'])
             if new['mode'] == 'deep' and min((a - c) % 1440, (c - a) % 1440) < 15: raise ValueError('keep the first wake at least 15 minutes from the panel cleaning')
-            ch = {k for k in new if new[k] != s.cfg[k]}; s.cfg = new; todo = set(s.run['apply'])
+            ch = {k for k in new if new[k] != s.cfg[k]}; was = s.cfg['mode']; s.cfg = new; todo = set(s.run['apply'])
             if 'mode' in ch: todo.add('mode')
             if 'cleaning' in ch: todo.add('cleaning')
-            if ch & {'mode', 'every', 'at'} or ('cleaning' in ch and new['mode'] == 'deep'): todo.add('push')
+            if ch & {'mode', 'every', 'at', 'cleaning'} and 'deep' in (new['mode'], was): todo.add('push')
             if ch & {'host', 'pin'}: s.run.update(pin_refused=False, error=None, link=None)
             s.run['apply'] = sorted(todo); s.next_probe = 0; s.fleet.save()
     def ask(s, action):
@@ -63,9 +63,12 @@ class Panel:
         with s.lock: s.run['apply'] = sorted({*s.run['apply'], action}); s.next_probe = 0
     def show(s, fid):
         with s.lock: s.run.update(pending=fid, state='waiting', since=time.time(), error=None, tries=0); s.next_probe = 0; s.fleet.save()
-    def fetched(s, ip, mid_or_fid):
+    def fetched(s, ip, got):
+        """The panel downloaded a picture, or the manifest of one it already holds: it caches by file id and won't ask for the file again."""
         with s.lock:
-            if ip == s.cfg['host'] and s.run['state'] == 'sent' and mid_or_fid.split('~')[0] == s.run['current']: s.run.update(state='shown', since=time.time(), error=None); s.fleet.save()
+            if ip != s.cfg['host']: return
+            if got == s.run['current']: s.run['held'] = got
+            if s.run['state'] == 'sent' and s.run['held'] == s.run['current'] and got in (s.run['current'], s.run['push']): s.run.update(state='shown', since=time.time(), error=None); s.fleet.save()
     def step(s, now=None):
         """One look at the panel. Called every few seconds from its own thread."""
         now = now or time.time(); r, c = s.run, s.cfg
@@ -99,10 +102,17 @@ class Panel:
         with s.lock:
             fid = r['pending'] or r['current']; send = fid and (r['pending'] or due or retry or 'push' in todo)
         if send:
-            w = wakes(now, c['every'], c['at'], c['cleaning']) if c['mode'] == 'deep' else []; m.show(s.fleet.publish(fid, now, w))
-            with s.lock:
-                if r['pending'] == fid: r['pending'] = None
-                r.update(current=fid, state='sent' if not r['pending'] else 'waiting', since=now, pushed_at=now, next_wake=w[0] if w else None, tries=r['tries'] + 1 if retry else 0, missed=None)
+            w = wakes(now, c['every'], c['at'], c['cleaning']) if c['mode'] == 'deep' else []; url = s.fleet.publish(fid, now, w)
+            with s.lock:         # noted before sending: the panel may fetch at once
+                old = {k: r[k] for k in ('current', 'state', 'since', 'push', 'pushed_at', 'next_wake', 'tries', 'missed')}; new = r['pending'] == fid
+                if new: r['pending'] = None
+                r.update(current=fid, state='waiting' if r['pending'] else 'sent', since=now, push=url[-41:-5], pushed_at=now, next_wake=w[0] if w else None, tries=r['tries'] + 1 if retry else 0, missed=None)
+            try: m.show(url)
+            except BaseException:
+                with s.lock:
+                    r.update({**old, **({'state': 'waiting'} if new or r['pending'] else {})})
+                    if new and not r['pending']: r['pending'] = fid
+                raise
         with s.lock: r['apply'] = sorted(set(r['apply']) - did - {'check'} - ({'push'} if send or not fid else set()))
     def sample(s, now, st):
         if 'battery' not in st: return

@@ -29,6 +29,13 @@ class Panels(unittest.TestCase):
     def test_awake_push(s):
         s.p.show('X'); s.step(T); s.assertEqual((s.p.run['state'], s.p.run['pending']), ('sent', None)); c = s.sent()['schedule'][0]['contents']; s.assertEqual((len(c), c[0]['duration']), (1, 91326))
         s.p.fetched('192.0.2.9', 'X'); s.assertEqual(s.p.run['state'], 'sent'); s.p.fetched('192.0.2.1', 'X'); s.assertEqual(s.p.run['state'], 'shown'); s.step(T + 400); s.assertEqual(s.shows(), 1)
+    def test_resend_of_a_cached_picture(s):
+        s.p.show('X'); s.step(T); s.p.fetched('192.0.2.1', s.p.run['push']); s.assertEqual(s.p.run['state'], 'sent'); s.p.fetched('192.0.2.1', 'X')
+        s.p.set(mode='deep'); s.step(T + 9); s.assertEqual(s.p.run['state'], 'sent'); s.p.fetched('192.0.2.1', s.p.run['push']); s.assertEqual(s.p.run['state'], 'shown')
+    def test_fetch_during_send(s): s.fake.show = lambda u: s.p.fetched('192.0.2.1', 'X'); s.p.show('X'); s.step(T); s.assertEqual(s.p.run['state'], 'shown')
+    def test_failed_send_is_kept(s):
+        def drop(u): raise OSError('gone')
+        s.p.show('X'); good, s.fake.show = s.fake.show, drop; s.step(T); s.assertEqual((s.p.run['pending'], s.p.run['current'], s.p.run['state'], s.p.run['error']), ('X', None, 'waiting', 'gone')); s.fake.show = good; s.step(T + 20); s.assertEqual((s.p.run['current'], s.p.run['error']), ('X', None))
     def test_retries_then_stops(s):
         s.p.show('X')
         for i in range(12): s.step(T + 200 * i)
@@ -43,7 +50,7 @@ class Panels(unittest.TestCase):
     def test_missed_wake_is_flagged_and_cleared(s):
         s.p.show('X'); s.step(T); s.p.set(mode='deep'); s.step(T + 5); w = s.p.run['next_wake']; s.fake.link = 'off'; s.step(w + 1300); s.assertEqual(s.p.run['missed'], w); s.fake.link = 'online'; s.step(w + 5000); s.assertIsNone(s.p.run['missed'])
     def test_settings_wait_for_a_sleeping_panel(s):
-        s.step(T); s.fake.link = 'asleep'; s.p.set(mode='light'); s.step(T + 9); s.assertEqual(s.p.run['apply'], ['mode', 'push']); s.assertEqual(s.fake.wols, 1); s.step(T + 12); s.assertEqual(s.fake.wols, 1)
+        s.step(T); s.fake.link = 'asleep'; s.p.set(mode='light'); s.step(T + 9); s.assertEqual(s.p.run['apply'], ['mode']); s.assertEqual(s.fake.wols, 1); s.step(T + 12); s.assertEqual(s.fake.wols, 1)
         s.fake.link = 'online'; s.step(T + 40); s.assertEqual(s.p.run['apply'], [])
     def test_pin_refused_once(s):
         s.fake.refuse = True; s.p.show('X')

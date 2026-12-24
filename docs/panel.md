@@ -18,6 +18,7 @@ E Ink Spectra 6: each pixel is one of black, white, red, yellow, green, blue. An
 - Content source must be Phone/mobile or pushed images are accepted and not shown.
 - Wake-on-LAN needs network standby on (~1.5 %/h battery). Standby off = invisible until the power button, a playlist change, or power.
 - The panel runs a multi-image playlist by itself in deep sleep and comes online briefly after each change. Resend the playlist at every change; leave it alone ±15 min around a change and the daily panel cleaning.
+- The panel caches pictures by file id: resend one and it fetches only the manifest.
 - Use the Vivid picture mode.
 - The `charging` flag reads False while charging on USB; trust the level.
 

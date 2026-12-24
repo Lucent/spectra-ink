@@ -129,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
             f = DATA / f'{m[1].upper()}.{m[3]}'
             if not f.exists(): return s.send(404, {})
             s.send(200, f.read_bytes(), 'image/png' if m[3] == 'png' else 'application/json')
-            if m[3] == 'png' and s.command == 'GET':
+            if s.command == 'GET':
                 for d in fleet.panels.values(): d.fetched(s.client_address[0], m[1].upper())
             return
         if not s.allowed(): return s.send(403, {'error': 'not allowed from here'})
