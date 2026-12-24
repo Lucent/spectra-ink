@@ -40,7 +40,7 @@ Against the original picture (OKLab, 0.8 m): lightness error 0.0144 → 0.0135, 
 | | 160 steps, 260 sweeps | 64 steps, 120 sweeps |
 |---|---|---|
 | RTX 4090 | 73 s | 39 s |
-| Arc A310, 4 GB | 19 min | about 9 min (estimated) |
+| Arc A310, 4 GB | 19 min | 8 min 40 s |
 
 ## Sources
 
