@@ -2,7 +2,7 @@
   curl --data-binary @photo.jpg 'http://SERVER:8086/show?panel=ID'      any image, SVG included; &landscape=1  &fit=contain  &quality=best
   curl -X POST 'http://SERVER:8086/page?panel=ID&url=http://...'        web page
 Only the networks in ALLOW may use it; the displays may only fetch their pictures."""
-import io, ipaddress, json, os, pathlib, re, socket, subprocess, tempfile, threading, time, urllib.request, uuid
+import io, ipaddress, json, math, os, pathlib, re, socket, subprocess, tempfile, threading, time, urllib.request, uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -49,12 +49,13 @@ def flat(im):
     if im.mode.startswith('I;16'): im = Image.fromarray((np.asarray(im) >> 8).astype(np.uint8))
     return im.convert('RGB')
 def shoot(url, w, h, zoom=1):
+    """zoom is the browser's device pixel ratio: the page lays out at w/zoom and is drawn at full panel pixels. Any part pixel over is cut off, never resampled."""
     with browser, tempfile.TemporaryDirectory() as t:
         try: subprocess.run(['chromium', '--headless', '--no-sandbox', '--hide-scrollbars', '--disable-gpu', '--disable-lcd-text', '--disable-dev-shm-usage', f'--user-data-dir={t}/p', f'--force-device-scale-factor={zoom}',
-                             f'--window-size={round(w / zoom)},{round(h / zoom)}', '--virtual-time-budget=8000', f'--screenshot={t}/s.png', url], check=True, timeout=60, capture_output=True)
+                             f'--window-size={math.ceil(w / zoom)},{math.ceil(h / zoom)}', '--virtual-time-budget=8000', f'--screenshot={t}/s.png', url], check=True, timeout=60, capture_output=True)
         except subprocess.TimeoutExpired: raise ValueError('the page took over a minute to load') from None
         if not os.path.exists(f'{t}/s.png'): raise ValueError('the page could not be drawn')
-        im = Image.open(f'{t}/s.png').convert('RGB'); return im if im.size == (w, h) else ImageOps.fit(im, (w, h), Image.LANCZOS)
+        im = Image.open(f'{t}/s.png').convert('RGB'); return im.crop((0, 0, w, h))
 def turned(q):
     if q.get('landscape'): return 270 if q['landscape'] == '2' else 90          # 90 = the panel's top is on the left
     t = int(q.get('turn', 0))

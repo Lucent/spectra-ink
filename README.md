@@ -29,6 +29,7 @@ curl http://SERVER:8086/status
 |---|---|
 | `landscape=1`, `2` | panel hung sideways: portrait top on the left, on the right |
 | `fit=contain` | pad with white instead of cropping to fill |
+| `zoom=1.5` | web pages: device pixel ratio, 0.5 to 4. Everything gets larger and stays sharp |
 | `chroma=1.2` | richer color (fast path only) |
 | `quality=best` | art renderer. Not for text, charts or flat color: a regular grid is better there |
 
