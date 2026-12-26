@@ -51,6 +51,7 @@ function says(p){
  if(p.rendering){const m=Math.ceil(9-(now()-p.since)/60);return[m>0?`Drawing in best quality, about ${m} minute${m==1?'':'s'} left`:'Drawing in best quality, nearly done']}
  if(p.state=='failed')return[p.error,1]
  if(p.missed)return[`Missed its wake ${when(p.missed)}. Press its power button to bring it back.`,1]
+ if(p.stuck)return[`On Wi-Fi since ${when(p.up)} and draining its battery. Putting it back to sleep.`,1]
  const wait=p.mode=='deep'&&p.next_wake?`at its next wake, ${when(p.next_wake)}`:p.link=='off'?'when it is back on Wi-Fi. Press its power button if it stays away':'as soon as it answers'
  if(p.pending)return[p.link=='online'?'Sending the new picture':`New picture waiting. It will show ${wait}.`]
  if(p.apply.some(a=>a!='check'))return[p.link=='online'?'Saving settings to the display':`New settings waiting. They apply ${wait}.`]

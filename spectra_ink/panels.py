@@ -5,21 +5,25 @@ wakes are a playlist of the same picture whose durations end at the wanted times
 stuck before the next (docs/panel.md)."""
 import datetime as dt, json, pathlib, threading, time, uuid
 from . import mdc
+QUIET = 900; LINGER = 1500        # s: hands off before a wake (panel cleaning runs then); longest a panel may stay on Wi-Fi after one
 MODES = ('awake', 'light', 'deep'); EVERY = (1, 2, 3, 4, 6, 8, 12, 24)
-CFG = dict(name='', host=None, mac=None, serial=None, pin=None, mode='awake', every=24, at='06:00', cleaning='01:00', turn=0, repeat=None)
-RUN = dict(current=None, pending=None, push=None, held=None, state='empty', since=None, error=None, link=None, seen=None, status={}, status_at=0, next_wake=None, apply=[], tries=0, pushed_at=0, missed=None, pin_refused=False)
+CFG = dict(name='', host=None, mac=None, serial=None, pin=None, mode='awake', every=24, at='06:00', cleaning='05:50', turn=0, repeat=None)
+RUN = dict(current=None, pending=None, push=None, held=None, state='empty', since=None, error=None, link=None, seen=None, status={}, status_at=0, next_wake=None, apply=[], tries=0, pushed_at=0, missed=None, up=None, stuck=None, slept=0, pin_refused=False)
 
 def clock(s):
     h, m = map(int, s.split(':'))
     if not (0 <= h < 24 and 0 <= m < 60): raise ValueError('time must be HH:MM')
     return h * 60 + m
+def clear(at, cleaning):
+    """A wake works 10 minutes or more after the daily panel cleaning, or 15 or more before it."""
+    return 10 <= (at - cleaning) % 1440 <= 1425
 def wakes(now, every, at, cleaning, n=4):
-    """The next n wake times (epoch). Slots repeat every `every` hours through `at`; any within 15 min of the daily panel cleaning, or under 5 min away, is skipped."""
+    """The next n wake times (epoch). Slots repeat every `every` hours through `at`; any too near the daily panel cleaning, or under 5 min away, is skipped."""
     a, c = clock(at), clock(cleaning); day = dt.datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0); out = []
     for d in range(-1, 2 * n + 2):
         for k in range(24 // every):
             m = (a + k * every * 60) % 1440; t = day + dt.timedelta(days=d); t = t.replace(hour=m // 60, minute=m % 60).timestamp()
-            if t >= now + 300 and (min((m - c) % 1440, (c - m) % 1440) >= 15 or every == 24): out.append(t)
+            if t >= now + 300 and (clear(m, c) or every == 24): out.append(t)
     return sorted(set(out))[:n]
 def drain(samples, mode, every, now=None):
     """Battery outlook from (time, percent, source, mode) samples: measured once the level has dropped 2 points over 2 hours, else a published figure if one fits."""
@@ -34,7 +38,7 @@ def drain(samples, mode, every, now=None):
         mt = sum(s[0] for s in run) / len(run); mp = sum(s[1] for s in run) / len(run)
         r = -3600 * sum((s[0] - mt) * (s[1] - mp) for s in run) / sum((s[0] - mt) ** 2 for s in run)
         if r > 0: return {'kind': 'measured', 'per_day': r * 24, 'empty': end(r), 'soonest': end((drop + 1) / hours), 'latest': end((drop - 1) / hours), 'hours': hours}
-    r = {'light': 1.5, 'deep': 100 / 80 / 24 if every == 24 else None}.get(mode)       # another owner's measurement; Samsung's claim for one update a day
+    r = {'light': 1.5, 'deep': 1.6 / every}.get(mode)       # % an hour, other owners' measurements: Wi-Fi left up; 1.6 % a wake
     return {'kind': 'typical', 'per_day': r * 24, 'empty': end(r)} if r else {'kind': 'learning'}
 
 class Panel:
@@ -50,8 +54,7 @@ class Panel:
             if new['every'] not in EVERY: raise ValueError(f'wake interval must be one of {EVERY} hours')
             clock(new['at']); clock(new['cleaning'])
             if new['turn'] not in (0, 90, 180, 270): raise ValueError('bad orientation')
-            a, c = clock(new['at']), clock(new['cleaning'])
-            if new['mode'] == 'deep' and min((a - c) % 1440, (c - a) % 1440) < 15: raise ValueError('keep the first wake at least 15 minutes from the panel cleaning')
+            if new['mode'] == 'deep' and not clear(clock(new['at']), clock(new['cleaning'])): raise ValueError('put the panel cleaning 10 minutes or more before the first wake, or 15 or more after it')
             ch = {k for k in new if new[k] != s.cfg[k]}; was = s.cfg['mode']; s.cfg = new; todo = set(s.run['apply'])
             if 'mode' in ch: todo.add('mode')
             if 'cleaning' in ch: todo.add('cleaning')
@@ -76,20 +79,26 @@ class Panel:
         due = c['mode'] == 'deep' and r['next_wake'] and now >= r['next_wake']; retry = r['state'] == 'sent' and now - r['pushed_at'] > 180 and r['tries'] < 3
         link = s.fleet.probe(c['host']); came = link == 'online' and r['link'] not in ('online', None); r['link'] = link
         if link == 'online': r['seen'] = now
+        r['up'] = None if link == 'off' else r['up'] or now
+        if link == 'off' or c['mode'] != 'deep': r['stuck'] = None
+        if c['mode'] == 'deep' and r['next_wake'] and 0 < r['next_wake'] - now < QUIET: s.next_probe = now + 15; return
+        linger = c['mode'] == 'deep' and r['up'] and r['status'].get('source') == 'battery' and now - max(r['up'], r['pushed_at']) > LINGER
+        if linger: r['stuck'] = r['stuck'] or now
+        nap = linger and now - r['slept'] > 1800
         if due and now > r['next_wake'] + 1200 and link != 'online': r['missed'] = r['next_wake']
         stale = now - r['status_at'] > {'awake': 600, 'light': 3600, 'deep': 1e12}[c['mode']]
-        want = r['pending'] or r['apply'] or due or retry; s.next_probe = now + (5 if want else 15)
+        want = r['pending'] or r['apply'] or due or retry or nap; s.next_probe = now + (5 if want else 15)
         if link != 'online':
-            if link == 'asleep' and (r['pending'] or r['apply']) and r['status'].get('standby') and c['mac'] and now - s.last_wol > 20: s.last_wol = now; s.fleet.wol(c['host'], c['mac'])
+            if link == 'asleep' and (nap or (r['pending'] or r['apply']) and r['status'].get('standby')) and c['mac'] and now - s.last_wol > 20: s.last_wol = now; s.fleet.wol(c['host'], c['mac'])
             return
         if not (want or stale or came): return
         try:
-            with s.fleet.connect(c['host'], c['pin']) as m: s.talk(m, now, due, retry)
+            with s.fleet.connect(c['host'], c['pin']) as m: s.talk(m, now, due, retry, nap)
             if r['state'] != 'failed': r['error'] = None
         except mdc.PinRefused as e: r.update(pin_refused=True, error=str(e))
         except (mdc.Error, OSError) as e: r['error'] = str(e) or repr(e); s.next_probe = now + 15
         s.fleet.save()
-    def talk(s, m, now, due, retry):
+    def talk(s, m, now, due, retry, nap=False):
         r, c = s.run, s.cfg; st = m.status()
         if c['serial'] and st.get('serial') and st['serial'] != c['serial']: raise mdc.Error(f"a different display ({st['serial'][-4:]}) answers at this address")
         with s.lock:
@@ -114,6 +123,7 @@ class Panel:
                     if new and not r['pending']: r['pending'] = fid
                 raise
         with s.lock: r['apply'] = sorted(set(r['apply']) - did - {'check'} - ({'push'} if send or not fid else set()))
+        if nap and not send and st.get('source') == 'battery': m.sleep(); r['slept'] = now
     def sample(s, now, st):
         if 'battery' not in st: return
         x = [int(now), st['battery'], st.get('source'), s.cfg['mode'] if 'mode' not in s.run['apply'] else 'changing']; l = s.samples

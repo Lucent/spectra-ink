@@ -12,7 +12,7 @@ def pin():
     f = pathlib.Path(__file__).resolve().parent.parent / '.env'; m = f.exists() and re.search(r'^SAMSUNG_EINK=["\']?(\d{6})', f.read_text(), re.M)
     if not m: raise Error('SAMSUNG_EINK is not set to a 6-digit PIN')
     return m[1]
-def probe(host, port=1515, timeout=3):
+def probe(host, port=1515, timeout=6):          # the router takes 3 s to report a missing display; a shorter wait reads as 'asleep'
     """'online' answers; 'asleep' is on Wi-Fi but silent; 'off' is not on the network. Sends nothing, so it costs no PIN attempt."""
     try: socket.create_connection((host, port), timeout).close(); return 'online'
     except (TimeoutError, ConnectionRefusedError): return 'asleep'
@@ -64,6 +64,7 @@ class MDC:
             return p[2:-1]
 
     def show(self, url): u = url.encode(); self.cmd(0xC7, 0x53, 0x80, len(u), *u)
+    def sleep(self): self.cmd(0xB5, 0); self.cmd(0x11, 0)              # deep sleep now; its playlist still runs
     def redraw(self): self.cmd(0x1B, 0xB0, 0, 0)                      # full refresh, clears ghosting
     def set_mode(self, mode):
         """awake: never sleeps. light: sleeps after 10 min, Wake-on-LAN works. deep: off Wi-Fi between playlist changes."""

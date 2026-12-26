@@ -12,7 +12,7 @@ Drives Samsung EMDX color e-paper (EM32DX, 32", 1440 × 2560) without Samsung's 
 |---|---|---|
 | Always on | most; for USB power | in seconds |
 | Light sleep | about 1.5 % an hour on another owner's panel | after a Wake-on-LAN |
-| Deep sleep, timed wakes | least; Samsung claims 80 days at one update a day | at the next wake: every 1 to 24 hours, through a time you pick |
+| Deep sleep, timed wakes | about 1.6 % a wake on another owner's panel; a panel that stays on Wi-Fi 25 minutes after a wake is put back to sleep | at the next wake: every 1 to 24 hours, through a time you pick |
 
 Time left is measured from the display's own readings once it has dropped 2 % on battery in the current mode; before that it is a published figure or blank.
 

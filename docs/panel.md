@@ -12,6 +12,16 @@ E Ink Spectra 6: each pixel is one of black, white, red, yellow, green, blue. An
 - Inks relative to panel white: black `34253C`, white `E7E7E7`, red `B01518`, yellow `F9D90B`, green `487879`, blue `225CB2`. Black is purple and green is teal, so black+white greys look purple; mix greys from red+green+white.
 - Panel white is about half as bright as paper under 2700 K, 92 CRI lamps.
 
+## Battery
+
+Removable 4600 mAh Li-ion under the rear cover; voltage TBD (on its label). About 10 W during a refresh, per Samsung.
+
+- Deep sleep is a full shutdown: Wi-Fi off, and each wake is a cold boot. Only the wake clock and the power button work.
+- A wake costs about 1.25-1.5 % (another owner, custom app, awake 3-4 min), nearly the same whether or not the picture changes. The refresh is the small part.
+- Samsung's firmware downloads (USB `.msd`, network `.bem`) are encrypted end to end, so they show nothing about sleep; measure the panel instead.
+- Wi-Fi left up costs 1.5-1.7 %/h. The panel can stay up by itself after a change, so check that it left the network.
+- The daily panel cleaning also wakes it and can't be turned off, only moved. Put it about 10 minutes before the picture change; at night it often made the panel miss the change.
+
 ## Control
 
 - MDC on TCP 1515: `MDCSTART<<TLS>>` → TLS → PIN. One session at a time, ≥300 ms between commands. We send a manifest URL; the panel then downloads the manifest and PNG from us, so it needs a path from its network to the server's `BASE_URL`.
