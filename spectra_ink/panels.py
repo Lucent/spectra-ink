@@ -156,7 +156,9 @@ class Fleet:
         with s.mutex:
             p = next((p for p in s.panels.values() if st.get('serial') and p.cfg['serial'] == st['serial'] or st.get('mac') and p.cfg['mac'] == st['mac']), None)
             if not p: pid = (st.get('serial') or uuid.uuid4().hex)[-4:]; p = s.panels[pid] = Panel(pid, {'name': f'Display {pid}'}, s); s.start(p)
-        p.set(host=host, pin=pin); p.ask('check'); return p.id
+        p.set(host=host, pin=pin)
+        with p.lock: p.run['apply'] = sorted({*p.run['apply'], 'mode', 'cleaning'})          # it may still have other settings
+        p.ask('check'); return p.id
     def start(s, p):
         def loop():
             while True:

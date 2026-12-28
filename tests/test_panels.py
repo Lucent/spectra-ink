@@ -60,7 +60,7 @@ class Panels(unittest.TestCase):
     def test_wrong_display(s): s.step(T); s.fake.st['serial'] = 'S2'; s.p.show('X'); s.step(T + 9); s.assertEqual(s.shows(), 0); s.assertIn('different display', s.p.run['error'])
     def test_restart_keeps_everything_and_hides_pin(s):
         s.p.set(pin='123456', mode='deep', every=8); s.p.show('X'); f = Fleet(s.d.name, 'http://h', {'A': {'host': '192.0.2.77'}}); p = f.panels['A']; s.assertEqual((p.cfg['every'], p.run['pending'], p.cfg['host'], p.cfg['pin']), (8, 'X', '192.0.2.1', '123456')); s.assertNotIn('123456', json.dumps(p.view()))
-    def test_adopt_matches_known_mac(s): s.fake.st.update(mac='11:22:33:44:55:66', serial='S9'); s.assertEqual(s.f.adopt('192.0.2.5'), 'B'); s.assertEqual(s.f.panels['B'].cfg['host'], '192.0.2.5')
+    def test_adopt_matches_known_mac(s): s.fake.st.update(mac='11:22:33:44:55:66', serial='S9'); s.assertEqual(s.f.adopt('192.0.2.5'), 'B'); s.assertEqual(s.f.panels['B'].cfg['host'], '192.0.2.5'); s.assertLessEqual({'mode', 'cleaning'}, set(s.f.panels['B'].run['apply']))
     def test_bad_settings(s):
         for k in ({'mode': 'x'}, {'every': 5}, {'at': '25:00'}, {'mode': 'deep', 'at': '06:00', 'cleaning': '05:55'}, {'mode': 'deep', 'at': '06:00', 'cleaning': '06:10'}):
             with s.assertRaises(ValueError): s.p.set(**k)
