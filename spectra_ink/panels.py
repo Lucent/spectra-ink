@@ -118,7 +118,7 @@ class Panel:
         with s.lock:
             c['serial'] = c['serial'] or st.get('serial'); c['mac'] = c['mac'] or st.get('mac'); r['status'] = st; r['status_at'] = now; s.sample(now, st); todo = list(r['apply'])
             if s.settle and now >= s.settle: s.settle = None
-        s.note(now, 'reading', mode=c['mode'], **{k: st.get(k) for k in ('battery', 'source', 'auto_sleep', 'standby', 'battery_raw')})
+        s.note(now, 'reading', mode=c['mode'], **{k: st.get(k) for k in ('battery', 'source', 'auto_sleep', 'standby', 'battery_ok', 'battery_raw', 'clock', 'refreshes', 'cycles', 'soh', 'watchdog')})
         did = set()
         if 'mode' in todo: m.set_mode(c['mode']); did.add('mode')
         if 'cleaning' in todo: m.set_cleaning(c['cleaning']); did.add('cleaning')

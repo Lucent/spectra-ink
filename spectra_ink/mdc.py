@@ -63,6 +63,16 @@ class MDC:
             if p[0] != 0x41: raise Error('refused ' + p[2:-1].hex())
             return p[2:-1]
 
+    def factory(self, item):
+        """One value from the hidden factory menu, as text. `item:1:1:0` only reads; a 2 in the second field sets or runs an item, and the menu holds Factory Reset."""
+        time.sleep(.35); q = b'\x10%d:1:1:0' % item; body = b'\xd2\0' + len(q).to_bytes(2, 'big') + q; self.s.sendall(b'\xaa' + body + bytes([sum(body) & 255]))
+        while True:
+            h = self._n(5); p = self._n(int.from_bytes(h[3:], 'big') + 1)
+            if h[:2] != b'\xaa\xff' or (sum(h[1:]) + sum(p[:-1])) & 255 != p[-1]: raise Error('bad frame')
+            if p[1] != 0xD2: continue
+            if p[0] != 0x41: raise Error('refused ' + p[2:-1].hex())
+            return p[3:-1].decode(errors='replace').split(':', 3)[3].strip()
+
     def show(self, url): u = url.encode(); self.cmd(0xC7, 0x53, 0x80, len(u), *u)
     def sleep(self): self.cmd(0xB5, 0); self.cmd(0x11, 0)              # deep sleep now; its playlist still runs
     def redraw(self): self.cmd(0x1B, 0xB0, 0, 0)                      # full refresh, clears ghosting
@@ -77,14 +87,23 @@ class MDC:
         for k, (c, d, f) in STATUS.items():
             try: o[k] = f(self.cmd(c, *d))
             except (Error, IndexError, ValueError, TypeError): pass          # a field this model or state doesn't answer
+        for k, i in FACTORY.items():
+            try: o[k] = int(self.factory(i))
+            except (Error, IndexError, ValueError): pass
         return o
 
 txt = lambda p: p.split(b'\0')[0].decode(errors='replace').strip()
+def clock(p):
+    """[day, hour 1-12, minute, month, year hi, year lo, 1 = AM] -> 'YYYY-MM-DD HH:MM'"""
+    return '%04d-%02d-%02d %02d:%02d' % (p[4] << 8 | p[5], p[3], p[0], p[1] % 12 + (0 if p[6] == 1 else 12), p[2])
+FACTORY = {'refreshes': 21, 'cycles': 31, 'soh': 32, 'watchdog': 20}          # screen refreshes ever; the panel's own battery cycle and health figures, not yet trusted; watchdog resets
 STATUS = {
     'serial': (0x0B, (), txt), 'firmware': (0x0E, (), txt),
     'battery': (0x1B, (0x73,), lambda p: p[4]),
     'source': (0x1B, (0x73,), lambda p: SOURCE.get(p[6])),       # the panel's own "charging" flag reads False while charging: ignored
-    'battery_raw': (0x1B, (0x73,), lambda p: p.hex()),       # kept whole in the log: other bytes are not understood yet
+    'battery_ok': (0x1B, (0x73,), lambda p: p[2:4] == b'\1\1'),       # present and healthy
+    'battery_raw': (0x1B, (0x73,), lambda p: p.hex()),       # 73, charging, present, healthy, %, unknown, source
+    'clock': (0xA7, (), clock),
     'mac': (0x1B, (0x81,), lambda p: ':'.join(re.findall('..', re.search(r'[0-9a-f]{12}', p[1:].decode(errors='replace').lower().replace(':', ''))[0]))),
     'standby': (0xB5, (), lambda p: p[0] == 1),
     'auto_sleep': (0xC6, (0x81,), lambda p: p[2] << 8 | p[3] if p[1] == 0xF0 else SLEEP.get(p[1])),

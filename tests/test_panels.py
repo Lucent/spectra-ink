@@ -96,6 +96,13 @@ class Panels(unittest.TestCase):
     def test_wakes_daily(s): s.assertEqual([hm(t) for t in wakes(T, 24, '06:00', '01:00', 2)], ['25 06:00', '26 06:00'])
 class Battery(unittest.TestCase):
     def test_mac_reply(s): f = mdc.STATUS['mac'][2]; s.assertEqual(f(b'\x81\x0c021122334455'), '02:11:22:33:44:55'); s.assertEqual(f(b'\x8102:11:22:33:44:55'), '02:11:22:33:44:55')
+    def test_clock(s): s.assertEqual([mdc.clock(bytes.fromhex(x)) for x in ('1c011b0c07ea00', '1c0c050c07ea01', '1c0c050c07ea00')], ['2026-12-28 13:27', '2026-12-28 00:05', '2026-12-28 12:05'])
+    def test_factory_only_reads(s):
+        out = []; r = b'\xaa\xff\0\0\x0c\x41\xd2\x1021:1:1:34'; r = r + bytes([sum(r[1:]) & 255]); buf = bytearray(r)
+        class S:
+            def sendall(x, b): out.append(b)
+            def recv(x, n): d = bytes(buf[:n]); del buf[:n]; return d
+        m = mdc.MDC.__new__(mdc.MDC); m.s = S(); s.assertEqual(m.factory(21), '34'); s.assertEqual(out[0][:-1], b'\xaa\xd2\0\0\x09\x1021:1:1:0')
     def test_measured(s): o = drain([[T + i * H, 90 - i, 'battery', 'light'] for i in range(11)], 'light', 24); s.assertEqual(o['kind'], 'measured'); s.assertAlmostEqual(o['per_day'], 24, places=3); s.assertAlmostEqual((o['empty'] - T) / H, 90, places=2); s.assertLess(o['soonest'], o['empty']); s.assertGreater(o['latest'], o['empty'])
     def test_starts_over_after_charging_or_mode(s):
         s.assertEqual(drain([[T, 50, 'usb', 'light'], [T + H, 90, 'battery', 'light']], 'light', 24)['kind'], 'typical'); s.assertEqual(drain([[T + i * H, 90 - i, 'battery', 'light'] for i in range(9)] + [[T + 9 * H, 80, 'battery', 'deep']], 'deep', 6)['kind'], 'typical')

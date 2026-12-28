@@ -30,6 +30,10 @@ Removable 4600 mAh Li-ion under the rear cover; voltage TBD (on its label). Abou
 - The panel runs a multi-image playlist by itself in deep sleep and comes online briefly after each change. Resend the playlist at every change; leave it alone ±15 min around a change and the daily panel cleaning.
 - The panel caches pictures by file id: resend one and it fetches only the manifest.
 - Use the Vivid picture mode.
-- The `charging` flag reads False while charging on USB; trust the level.
+- Battery reply (`0x1B 73`): `73`, charging, present, healthy, %, unknown (2 on USB), source (0 battery, 1 AC, 2 USB, 3 wireless). The charging byte reads 0 while charging on USB; trust the level.
+- The level can read 100 % for hours after a full charge (another owner), so start a battery test a day after unplugging.
+- Factory menu: large frame `D2`, data `10` + ASCII `item:1:1:0` reads. **A 2 in the second field sets or runs the item, and item 2 is Factory Reset.** `0:1:2:0` lists them. 20 watchdog count, 21 screen refresh count, 31 battery cycles, 32 battery health, 33 battery charging limit (off/on, level TBD). 31 and 32 always read equal, so what they measure is TBD.
+- `0xA7` reads and sets the panel's clock, which another owner found runs ~1.2 % fast in deep sleep.
+- Samsung's app also sends `ScheduleContent`: one block per daily `start_time`, run by the panel's own clock. Untried; if it wakes from deep sleep it replaces our timed playlist.
 
 Code to borrow: `nathanapples/unsung` (HA, Python MDC client), `a-elkaim/emdx-controller` (Rust CLI), `beastyrabbit/emdx-photo-frame` (playlist, dithering; `docs/findings.md`).
