@@ -8,7 +8,7 @@ from . import mdc
 QUIET = 900; LINGER = 1500; RETRY = 1800        # s: hands off before a wake (panel cleaning runs then); longest a panel may stay on Wi-Fi after one
 MODES = ('awake', 'light', 'deep'); EVERY = (1, 2, 3, 4, 6, 8, 12, 24)
 CFG = dict(name='', host=None, mac=None, serial=None, pin=None, mode='awake', every=24, at='06:00', cleaning='05:50', turn=0, repeat=None)
-RUN = dict(current=None, pending=None, push=None, held=None, state='empty', since=None, error=None, link=None, seen=None, status={}, status_at=0, next_wake=None, apply=[], tries=0, pushed_at=0, missed=None, up=None, stuck=None, slept=0, pin_refused=False)
+RUN = dict(current=None, pending=None, push=None, held=None, state='empty', since=None, error=None, link=None, seen=None, status={}, status_at=0, next_wake=None, apply=[], tries=0, pushed_at=0, missed=None, up=None, stuck=None, slept=0, pin_refused=False, options={}, want={})
 
 def clock(s):
     h, m = map(int, s.split(':'))
@@ -41,10 +41,27 @@ def drain(samples, mode, every, now=None):
     r = {'light': 1.5, 'deep': 1.6 / every}.get(mode)       # % an hour, other owners' measurements: Wi-Fi left up; 1.6 % a wake
     return {'kind': 'typical', 'per_day': r * 24, 'empty': end(r)} if r else {'kind': 'learning'}
 
+def story(events, samples):
+    """What the battery chart draws. points = [time, percent, on power, gauge]; links = [time, state]; marks = [time, what]; spells = runs on battery or on power.
+    A run on battery lasts until power is first seen, so charge lost while nobody could ask still counts."""
+    reads = [e for e in events if e['what'] == 'reading' and e.get('battery') is not None]; t0 = reads[0]['t'] if reads else 9e99
+    points = [[t, b, src != 'battery', None] for t, b, src, _ in samples if t < t0] + [[e['t'], e['battery'], e.get('source') != 'battery', e.get('gauge', e.get('soh'))] for e in reads]
+    fresh = {e['t']: e.get('refreshes') for e in reads}; spells = []
+    for p in points:
+        if not spells or spells[-1]['power'] != p[2]:
+            if spells and not spells[-1]['power']: spells[-1].update(end=p[0], to=p[1], shown=fresh.get(p[0], spells[-1]['shown']))
+            spells.append(dict(power=p[2], start=p[0], frm=p[1], shown0=fresh.get(p[0])))
+        spells[-1].update(end=p[0], to=p[1], shown=fresh.get(p[0]))
+    out = []
+    for i, x in enumerate(spells):
+        h = (x['end'] - x['start']) / 3600; a, b = x.pop('shown0'), x.pop('shown'); full = next((p[0] for p in points if x['power'] and x['start'] <= p[0] <= x['end'] and p[1] >= 100), None)
+        out.append({**x, 'now': i == len(spells) - 1, 'full': full, 'per_hour': (x['to'] - x['frm']) / ((full or x['end']) - x['start']) * 3600 if h >= .15 and (full or x['end']) > x['start'] else None, 'refreshes': b - a if None not in (a, b) else None})
+    return {'points': points, 'links': [[e['t'], e['value']] for e in events if e['what'] == 'link'], 'marks': [[e['t'], e['what'], e.get('value') or ''] for e in events if e['what'] not in ('reading', 'link', 'fetched')], 'spells': out}
+
 class Panel:
     def __init__(s, pid, cfg, fleet):
-        s.id, s.fleet, s.lock = pid, fleet, threading.RLock(); s.cfg = {**CFG, 'name': pid, **{k: v for k, v in cfg.items() if k in CFG}}; s.run = {**RUN, 'status': {}, 'apply': [], **{k: v for k, v in cfg.get('run', {}).items() if k in RUN}}
-        s.samples = []; s.next_probe = 0; s.last_wol = 0; s.log = fleet.data / f'battery-{pid}.jsonl'; s.diary = fleet.data / f'events-{pid}.jsonl'; s.told = {}; s.settle = None; s.nudged = 0
+        s.id, s.fleet, s.lock = pid, fleet, threading.RLock(); s.cfg = {**CFG, 'name': pid, **{k: v for k, v in cfg.items() if k in CFG}}; s.run = {**RUN, 'status': {}, 'apply': [], 'options': {}, 'want': {}, **{k: v for k, v in cfg.get('run', {}).items() if k in RUN}}
+        s.samples = []; s.next_probe = 0; s.last_wol = 0; s.log = fleet.data / f'battery-{pid}.jsonl'; s.diary = fleet.data / f'events-{pid}.jsonl'; s.facts = fleet.data / f'facts-{pid}.json'; s.told = {}; s.settle = None; s.nudged = 0
         if s.log.exists(): s.samples = [json.loads(l) for l in s.log.read_text().splitlines() if l.strip()]
     def note(s, now, what, **x):
         """Append to the display's log: every contact, loss of contact and reading, so a gap in the battery history can be explained later."""
@@ -64,6 +81,7 @@ class Panel:
             clock(new['at']); clock(new['cleaning'])
             if new['turn'] not in (0, 90, 180, 270): raise ValueError('bad orientation')
             if new['mode'] == 'deep' and not clear(clock(new['at']), clock(new['cleaning'])): raise ValueError('put the panel cleaning 10 minutes or more before the first wake, or 15 or more after it')
+            if new['mode'] == 'deep' and (s.run['want'].get('button_lock') or s.run['options'].get('button_lock') and 'button_lock' not in s.run['want']): raise ValueError('Unlock the buttons first: in deep sleep the power button is the only way to wake the display between wakes.')
             ch = {k for k in new if new[k] != s.cfg[k]}; was = s.cfg['mode']; s.cfg = new; todo = set(s.run['apply'])
             if 'mode' in ch: todo.add('mode')
             if 'cleaning' in ch: todo.add('cleaning')
@@ -71,8 +89,14 @@ class Panel:
             if ch & {'host', 'pin'}: s.run.update(pin_refused=False, error=None, link=None)
             s.run['apply'] = sorted(todo); s.next_probe = 0; s.fleet.save()
     def ask(s, action):
-        if action not in ('check', 'redraw'): raise ValueError('unknown action')
+        if action not in ('check', 'redraw', 'inspect', 'clock', 'sleep'): raise ValueError('unknown action')
         with s.lock: s.run['apply'] = sorted({*s.run['apply'], action}); s.next_probe = 0
+    def choose(s, new):
+        """Queue changes to the panel's own options; they are sent at the next contact and read back."""
+        new = {k: mdc.valid(k, v) for k, v in new.items()}
+        with s.lock:
+            if new.get('button_lock') and s.cfg['mode'] == 'deep': raise ValueError('The buttons stay unlocked in deep sleep: the power button is the only way to wake the display between wakes.')
+            s.run['want'] = {**s.run['want'], **new}; s.run['apply'] = sorted({*s.run['apply'], 'options'}); s.next_probe = 0; s.fleet.save()
     def show(s, fid):
         with s.lock: s.run.update(pending=fid, state='waiting', since=time.time(), error=None, tries=0); s.next_probe = 0; s.fleet.save()
     def fetched(s, ip, got):
@@ -118,12 +142,26 @@ class Panel:
         with s.lock:
             c['serial'] = c['serial'] or st.get('serial'); c['mac'] = c['mac'] or st.get('mac'); r['status'] = st; r['status_at'] = now; s.sample(now, st); todo = list(r['apply'])
             if s.settle and now >= s.settle: s.settle = None
-        s.note(now, 'reading', mode=c['mode'], **{k: st.get(k) for k in ('battery', 'source', 'auto_sleep', 'standby', 'battery_ok', 'battery_raw', 'clock', 'refreshes', 'cycles', 'soh', 'watchdog')})
+        s.note(now, 'reading', mode=c['mode'], **{k: st.get(k) for k in ('battery', 'source', 'auto_sleep', 'standby', 'battery_ok', 'battery_raw', 'clock', 'refreshes', 'gauge', 'watchdog')})
         did = set()
         if 'mode' in todo: m.set_mode(c['mode']); did.add('mode')
         if 'cleaning' in todo: m.set_cleaning(c['cleaning']); did.add('cleaning')
-        if did: r['status'] = m.status(); s.note(now, 'settings', mode=c['mode'], cleaning=c['cleaning'])
+        if 'options' in todo:
+            with s.lock: want = dict(r['want'])
+            for k, v in want.items():
+                try: got = m.option(k, v)
+                except mdc.Refused: got = None
+                s.note(now, 'option', name=k, value=v) if got == v else s.note(now, 'problem', value=f"the display did not take {mdc.OPTIONS[k]['label']}: {v}")
+                with s.lock:
+                    if got is not None: r['options'][k] = got
+                    if r['want'].get(k) == v: r['want'].pop(k)          # refused or not, once is enough
+        if 'clock' in todo: m.set_clock(dt.datetime.now()); s.note(now, 'clock set'); did.add('clock')
+        if did: r['status'] = m.status()
+        if did & {'mode', 'cleaning'}: s.note(now, 'settings', mode=c['mode'], cleaning=c['cleaning'])
         if 'redraw' in todo: m.redraw(); did.add('redraw')
+        if 'inspect' in todo or not r['options']: r['options'] = m.options()
+        if 'inspect' in todo:
+            rows = m.inspect(); old = {(x[0], x[1]): x[4] or x[3] for x in s.report().get('rows', [])}; s.facts.write_text(json.dumps({'t': now, 'rows': [[*x, old.get((x[0], x[1]))] for x in rows]})); did.add('inspect')
         with s.lock:
             fid = r['pending'] or r['current']; send = fid and (r['pending'] or due or retry or 'push' in todo)
         if send:
@@ -139,8 +177,12 @@ class Panel:
                     r.update({**old, **({'state': 'waiting'} if new or r['pending'] else {})})
                     if new and not r['pending']: r['pending'] = fid
                 raise
-        with s.lock: r['apply'] = sorted(set(r['apply']) - did - {'check'} - ({'push'} if send or not fid else set()))
-        if nap and not send and st.get('source') == 'battery': m.sleep(); r['slept'] = now; s.note(now, 'put to sleep')
+        with s.lock: r['apply'] = sorted(set(r['apply']) - did - {'check'} - (set() if r['want'] else {'options'}) - ({'push'} if send or not fid else set()))
+        if 'sleep' in todo or nap and not send and st.get('source') == 'battery':
+            with s.lock: r['apply'] = [a for a in r['apply'] if a != 'sleep']
+            m.sleep(); r['slept'] = now; s.note(now, 'put to sleep')
+    def report(s): return json.loads(s.facts.read_text()) if s.facts.exists() else {}
+    def story(s): return story(s.events(100000), s.samples)
     def sample(s, now, st):
         if 'battery' not in st: return
         x = [int(now), st['battery'], st.get('source'), s.cfg['mode'] if 'mode' not in s.run['apply'] else 'changing']; l = s.samples
@@ -174,7 +216,7 @@ class Fleet:
             p = next((p for p in s.panels.values() if st.get('serial') and p.cfg['serial'] == st['serial'] or st.get('mac') and p.cfg['mac'] == st['mac']), None)
             if not p: pid = (st.get('serial') or uuid.uuid4().hex)[-4:]; p = s.panels[pid] = Panel(pid, {'name': f'Display {pid}'}, s); s.start(p)
         p.set(host=host, pin=pin)
-        with p.lock: p.run['apply'] = sorted({*p.run['apply'], 'mode', 'cleaning'})          # it may still have other settings
+        with p.lock: p.run['apply'] = sorted({*p.run['apply'], 'mode', 'cleaning', 'inspect'})          # it may still have other settings
         p.ask('check'); return p.id
     def start(s, p):
         def loop():

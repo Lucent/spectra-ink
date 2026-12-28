@@ -138,12 +138,14 @@ class Handler(BaseHTTPRequestHandler):
             if p == '/': return s.send(200, pathlib.Path(__file__).with_name('console.html').read_bytes(), 'text/html; charset=utf-8')
             if p == '/api/state': return s.send(200, {'now': time.time(), 'panels': [{**d.view(), 'rendering': d.id in jobs} for d in fleet.panels.values()]})
             if p == '/status': return s.send(200, {'panels': {d.id: {k: d.run[k] for k in ('state', 'current', 'pending', 'error')} for d in fleet.panels.values()}})
-            if m := re.fullmatch(r'/(?:api/)?(picture|preview|battery|events)/(\w+)(?:\.png)?', p):
+            if m := re.fullmatch(r'/(?:api/)?(picture|preview|battery|events|story|report)/(\w+)(?:\.png)?', p):
                 d = fleet.panels.get(m[2])
                 if not d: return s.send(404, {'error': 'no such display'})
                 if m[1] == 'battery': return s.send(200, d.samples[-3000:])
                 if m[1] == 'events': return s.send(200, d.events())
+                if m[1] in ('story', 'report'): return s.send(200, getattr(d, m[1])())
                 f = DATA / f"{d.run['pending'] or d.run['current']}.view.png"; return s.send(200, f.read_bytes(), 'image/png') if f.exists() else s.send(404, {})
+            if p == '/api/options': return s.send(200, mdc.OPTION_FORM)
             if p == '/api/look':
                 with work: t = turned(q); im = seen(convert(layout(sources[q['source']], q), q), t)
                 return s.send(200, png(im), 'image/png')
@@ -185,6 +187,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 3 and parts[:2] == ['api', 'panel']:
                 p = fleet.panels[parts[2]]; j = json.loads(data)
                 if 'action' in j: p.ask(j['action'])
+                elif 'options' in j: p.choose(j['options'])
                 elif j.get('stop_repeat'): p.set(repeat=None)
                 else:
                     new = {k: j[k] for k in ('name', 'mode', 'every', 'at', 'cleaning') if k in j}

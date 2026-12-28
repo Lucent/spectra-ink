@@ -31,8 +31,8 @@ Removable 4600 mAh Li-ion under the rear cover; voltage TBD (on its label). Abou
 - The panel caches pictures by file id: resend one and it fetches only the manifest.
 - Use the Vivid picture mode.
 - Battery reply (`0x1B 73`): `73`, charging, present, healthy, %, unknown (2 on USB), source (0 battery, 1 AC, 2 USB, 3 wireless). The charging byte reads 0 while charging on USB; trust the level.
-- The level can read 100 % for hours after a full charge (another owner), so start a battery test a day after unplugging.
-- Factory menu: large frame `D2`, data `10` + ASCII `item:1:1:0` reads. **A 2 in the second field sets or runs the item, and item 2 is Factory Reset.** `0:1:2:0` lists them. 20 watchdog count, 21 screen refresh count, 31 battery cycles, 32 battery health, 33 battery charging limit (off/on, level TBD). 31 and 32 always read equal, so what they measure is TBD.
+- The level shown is about 1.08 × the battery gauge (factory item 32), capped at 100, so it reads 100 % until the gauge falls below about 93 %. Judge drain by the gauge.
+- Factory menu: large frame `D2`, data `10` + ASCII `item:1:1:0` reads. **A 2 in the second field sets or runs the item, and item 2 is Factory Reset.** `0:1:2:0` lists them. 20 watchdog count, 21 screen refresh count, 33 battery charging limit (off/on, level TBD). 31 *Cycle count* and 32 *SOH* are mislabeled: both give the battery gauge and move as it charges.
 - `0xA7` reads and sets the panel's clock, which another owner found runs ~1.2 % fast in deep sleep.
 - Samsung's app also sends `ScheduleContent`: one block per daily `start_time`, run by the panel's own clock. Untried; if it wakes from deep sleep it replaces our timed playlist.
 
