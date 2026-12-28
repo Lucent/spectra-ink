@@ -41,6 +41,16 @@ class Server(unittest.TestCase):
         c, j = s.call('/api/source?name=a.png', s.pic()); s.assertEqual((c, j['kind']), (200, 'image')); c, b = s.call(f"/api/look?source={j['source']}&turn=90"); s.assertEqual(Image.open(io.BytesIO(b)).size, (1280, 720))
         c, r = s.call(f"/api/send?source={j['source']}&to=A&turn=90", b''); s.assertEqual(c, 202); v = s.call('/api/state')[1]['panels'][0]; s.assertEqual((v['state'], v['pending'], v['turn']), ('waiting', r[0]['id'], 90))
         s.assertEqual(Image.open(io.BytesIO(s.call('/api/picture/A')[1])).size, (1280, 720)); s.assertEqual(Image.open(io.BytesIO(s.call(f"/c/{r[0]['id']}~2.png")[1])).size, (1440, 2560))
+    def test_restart_resumes_a_drawing(s):
+        p = s.s.fleet.panels['A']; native = s.s.convert(s.s.layout(s.s.Source(data=s.pic()), {}), {}); reply = mock.MagicMock(); reply.__enter__.return_value.read.return_value = s.s.png(Image.fromarray(native)); asked = threading.Event(); go = threading.Event()
+        def art(req, timeout): asked.set(); go.wait(10); return reply
+        with mock.patch.object(s.s.urllib.request, 'urlopen', art):
+            s.s.send(p, s.s.Source(data=s.pic()), {'quality': 'best'}); s.s.jobs.pop('A'); s.assertTrue(s.s.unfinished(p).exists())          # as after a restart: the picture is on disk, nobody waits for it
+            s.s.resume(p); s.assertIn('A', s.s.jobs); go.set()
+            for _ in range(100):
+                if 'A' not in s.s.jobs: break
+                threading.Event().wait(.1)
+        s.assertEqual(p.run['state'], 'waiting'); s.assertFalse(s.s.unfinished(p).exists()); p.run['state'] = 'rendering'; s.s.resume(p); s.assertEqual(p.run['state'], 'failed'); p.run['state'] = 'empty'; p.run['error'] = None
     def test_refusals(s):
         s.assertEqual(s.call('/api/source', b'junk')[0], 400); s.assertEqual(s.call('/api/find', b'', Origin='http://evil.example')[0], 403); s.assertEqual(s.call('/api/find', b'', Host='evil.example')[0], 403)
         s.assertEqual(s.call('/api/source?url=file:///etc/passwd', b'')[0], 400); s.assertEqual(s.call('/api/send?source=x&to=A', b'')[0], 400); s.assertEqual(s.call('/api/panel/A', b'{"every":5}')[0], 400); s.assertEqual(s.call('/c/../../etc/passwd.png')[0], 404)

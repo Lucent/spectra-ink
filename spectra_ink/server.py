@@ -81,12 +81,17 @@ def best(p, rgb, turn, job):
     except Exception as e:
         if jobs.get(p.id) == job: p.run.update(state='failed', error=f'Best-quality render failed: {e}')
     finally:
-        if jobs.get(p.id) == job: jobs.pop(p.id)
+        if jobs.get(p.id) == job: jobs.pop(p.id); unfinished(p).unlink(missing_ok=True)
+def unfinished(p): return DATA / f'job-{p.id}.png'          # what is being drawn, kept so a restart can start it again
+def resume(p):
+    if p.run['state'] != 'rendering': return
+    if not unfinished(p).exists(): p.run.update(state='failed', error='The server restarted while drawing this picture. Send it again.'); return
+    job = jobs[p.id] = str(uuid.uuid4()); p.run['since'] = time.time(); threading.Thread(target=best, args=(p, np.asarray(Image.open(unfinished(p)).convert('RGB')), p.cfg['turn'], job), daemon=True).start()
 def send(p, src, q, repeat=None):
     with work: rgb = layout(src, q); t = turned(q); native = None if q.get('quality') == 'best' else convert(rgb, q)
     job = jobs[p.id] = str(uuid.uuid4()); p.cfg['turn'] = t; p.cfg['repeat'] = repeat
-    if native is not None: jobs.pop(p.id, None); return {'panel': p.id, 'id': submit(p, native, t)}
-    p.run.update(state='rendering', since=time.time(), error=None, pending=None); fleet.save(); threading.Thread(target=best, args=(p, rgb, t, job), daemon=True).start(); return {'panel': p.id, 'state': 'rendering'}
+    if native is not None: jobs.pop(p.id, None); unfinished(p).unlink(missing_ok=True); return {'panel': p.id, 'id': submit(p, native, t)}
+    unfinished(p).write_bytes(png(Image.fromarray(rgb))); p.run.update(state='rendering', since=time.time(), error=None, pending=None); fleet.save(); threading.Thread(target=best, args=(p, rgb, t, job), daemon=True).start(); return {'panel': p.id, 'state': 'rendering'}
 def repeats():
     """Redraw repeating web pages; a display in deep sleep gets its fresh copy ready 3 minutes before it wakes."""
     while True:
@@ -203,4 +208,4 @@ def code(p):
     if p and not re.fullmatch(r'\d{6}', str(p)): raise ValueError('the PIN is 6 digits')
     return str(p) if p else None
 if __name__ == '__main__':
-    inks.lut(); [fleet.start(p) for p in fleet.panels.values()]; threading.Thread(target=repeats, daemon=True).start(); ThreadingHTTPServer(('', 80), Handler).serve_forever()
+    inks.lut(); [(resume(p), fleet.start(p)) for p in fleet.panels.values()]; threading.Thread(target=repeats, daemon=True).start(); ThreadingHTTPServer(('', 80), Handler).serve_forever()
