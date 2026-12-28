@@ -84,6 +84,7 @@ STATUS = {
     'serial': (0x0B, (), txt), 'firmware': (0x0E, (), txt),
     'battery': (0x1B, (0x73,), lambda p: p[4]),
     'source': (0x1B, (0x73,), lambda p: SOURCE.get(p[6])),       # the panel's own "charging" flag reads False while charging: ignored
+    'battery_raw': (0x1B, (0x73,), lambda p: p.hex()),       # kept whole in the log: other bytes are not understood yet
     'mac': (0x1B, (0x81,), lambda p: ':'.join(re.findall('..', re.search(r'[0-9a-f]{12}', p[1:].decode(errors='replace').lower().replace(':', ''))[0]))),
     'standby': (0xB5, (), lambda p: p[0] == 1),
     'auto_sleep': (0xC6, (0x81,), lambda p: p[2] << 8 | p[3] if p[1] == 0xF0 else SLEEP.get(p[1])),

@@ -138,10 +138,11 @@ class Handler(BaseHTTPRequestHandler):
             if p == '/': return s.send(200, pathlib.Path(__file__).with_name('console.html').read_bytes(), 'text/html; charset=utf-8')
             if p == '/api/state': return s.send(200, {'now': time.time(), 'panels': [{**d.view(), 'rendering': d.id in jobs} for d in fleet.panels.values()]})
             if p == '/status': return s.send(200, {'panels': {d.id: {k: d.run[k] for k in ('state', 'current', 'pending', 'error')} for d in fleet.panels.values()}})
-            if m := re.fullmatch(r'/(?:api/)?(picture|preview|battery)/(\w+)(?:\.png)?', p):
+            if m := re.fullmatch(r'/(?:api/)?(picture|preview|battery|events)/(\w+)(?:\.png)?', p):
                 d = fleet.panels.get(m[2])
                 if not d: return s.send(404, {'error': 'no such display'})
                 if m[1] == 'battery': return s.send(200, d.samples[-3000:])
+                if m[1] == 'events': return s.send(200, d.events())
                 f = DATA / f"{d.run['pending'] or d.run['current']}.view.png"; return s.send(200, f.read_bytes(), 'image/png') if f.exists() else s.send(404, {})
             if p == '/api/look':
                 with work: t = turned(q); im = seen(convert(layout(sources[q['source']], q), q), t)

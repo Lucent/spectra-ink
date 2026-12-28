@@ -61,6 +61,20 @@ class Panels(unittest.TestCase):
     def test_restart_keeps_everything_and_hides_pin(s):
         s.p.set(pin='123456', mode='deep', every=8); s.p.show('X'); f = Fleet(s.d.name, 'http://h', {'A': {'host': '192.0.2.77'}}); p = f.panels['A']; s.assertEqual((p.cfg['every'], p.run['pending'], p.cfg['host'], p.cfg['pin']), (8, 'X', '192.0.2.1', '123456')); s.assertNotIn('123456', json.dumps(p.view()))
     def test_adopt_matches_known_mac(s): s.fake.st.update(mac='11:22:33:44:55:66', serial='S9'); s.assertEqual(s.f.adopt('192.0.2.5'), 'B'); s.assertEqual(s.f.panels['B'].cfg['host'], '192.0.2.5'); s.assertLessEqual({'mode', 'cleaning'}, set(s.f.panels['B'].run['apply']))
+    def said(s, w): return [e for e in s.p.events() if e['what'] == w]
+    def test_log_explains_a_gap(s):
+        s.step(T); s.fake.link = 'asleep'; s.step(T + 60); s.step(T + 90); s.fake.link = 'off'; s.step(T + 120); s.fake.link = 'online'; s.step(T + 900)
+        s.assertEqual([(e['t'] - T, e['value']) for e in s.said('link')], [(0, 'online'), (60, 'asleep'), (120, 'off'), (900, 'online')]); s.assertEqual(len(s.said('reading')), 2)
+        s.step(T + 960); s.assertEqual(len(s.said('reading')), 2); s.step(T + 1025); s.assertEqual(len(s.said('reading')), 3); s.step(T + 1040); s.assertEqual(len(s.said('reading')), 3)
+    def test_silent_always_on_display_is_nudged(s):
+        s.step(T); s.fake.link = 'asleep'
+        for t in range(60, 4000, 60): s.step(T + t)
+        s.assertEqual((s.fake.wols, len(s.said('wake signal'))), (2, 2)); s.p.cfg['mode'] = 'light'; s.step(T + 9000); s.assertEqual(s.fake.wols, 2)
+    def test_a_problem_is_logged_once(s):
+        def drop(h, p): raise OSError('gone')
+        good, s.f.connect = s.f.connect, drop
+        for i in range(4): s.step(T + 20 * i)
+        s.f.connect = good; s.step(T + 100); s.f.connect = drop; s.step(T + 900); s.assertEqual(len(s.said('problem')), 2)
     def test_bad_settings(s):
         for k in ({'mode': 'x'}, {'every': 5}, {'at': '25:00'}, {'mode': 'deep', 'at': '06:00', 'cleaning': '05:55'}, {'mode': 'deep', 'at': '06:00', 'cleaning': '06:10'}):
             with s.assertRaises(ValueError): s.p.set(**k)

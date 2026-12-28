@@ -5,7 +5,7 @@ wakes are a playlist of the same picture whose durations end at the wanted times
 stuck before the next (docs/panel.md)."""
 import datetime as dt, json, pathlib, threading, time, uuid
 from . import mdc
-QUIET = 900; LINGER = 1500        # s: hands off before a wake (panel cleaning runs then); longest a panel may stay on Wi-Fi after one
+QUIET = 900; LINGER = 1500; RETRY = 1800        # s: hands off before a wake (panel cleaning runs then); longest a panel may stay on Wi-Fi after one
 MODES = ('awake', 'light', 'deep'); EVERY = (1, 2, 3, 4, 6, 8, 12, 24)
 CFG = dict(name='', host=None, mac=None, serial=None, pin=None, mode='awake', every=24, at='06:00', cleaning='05:50', turn=0, repeat=None)
 RUN = dict(current=None, pending=None, push=None, held=None, state='empty', since=None, error=None, link=None, seen=None, status={}, status_at=0, next_wake=None, apply=[], tries=0, pushed_at=0, missed=None, up=None, stuck=None, slept=0, pin_refused=False)
@@ -44,8 +44,17 @@ def drain(samples, mode, every, now=None):
 class Panel:
     def __init__(s, pid, cfg, fleet):
         s.id, s.fleet, s.lock = pid, fleet, threading.RLock(); s.cfg = {**CFG, 'name': pid, **{k: v for k, v in cfg.items() if k in CFG}}; s.run = {**RUN, 'status': {}, 'apply': [], **{k: v for k, v in cfg.get('run', {}).items() if k in RUN}}
-        s.samples = []; s.next_probe = 0; s.last_wol = 0; s.log = fleet.data / f'battery-{pid}.jsonl'
+        s.samples = []; s.next_probe = 0; s.last_wol = 0; s.log = fleet.data / f'battery-{pid}.jsonl'; s.diary = fleet.data / f'events-{pid}.jsonl'; s.told = {}; s.settle = None; s.nudged = 0
         if s.log.exists(): s.samples = [json.loads(l) for l in s.log.read_text().splitlines() if l.strip()]
+    def note(s, now, what, **x):
+        """Append to the display's log: every contact, loss of contact and reading, so a gap in the battery history can be explained later."""
+        with s.lock, s.diary.open('a') as f: f.write(json.dumps({'t': round(now), 'what': what, **x}) + '\n')
+    def note_change(s, now, what, value):
+        """The same, only when it differs from last time."""
+        if s.told.get(what, 0) != value:
+            s.told[what] = value
+            if value is not None: s.note(now, what, value=value)
+    def events(s, n=3000): return [json.loads(l) for l in s.diary.read_text().splitlines()[-n:] if l.strip()] if s.diary.exists() else []
     def set(s, **kw):
         """Change settings. What the panel itself must hear waits in run['apply'] until it is next reachable."""
         with s.lock:
@@ -70,6 +79,7 @@ class Panel:
         """The panel downloaded a picture, or the manifest of one it already holds: it caches by file id and won't ask for the file again."""
         with s.lock:
             if ip != s.cfg['host']: return
+            s.note(time.time(), 'fetched', file=got)
             if got == s.run['current']: s.run['held'] = got
             if s.run['state'] == 'sent' and s.run['held'] == s.run['current'] and got in (s.run['current'], s.run['push']): s.run.update(state='shown', since=time.time(), error=None); s.fleet.save()
     def step(s, now=None):
@@ -77,7 +87,7 @@ class Panel:
         now = now or time.time(); r, c = s.run, s.cfg
         if not c['host'] or r['pin_refused'] or now < s.next_probe: return
         due = c['mode'] == 'deep' and r['next_wake'] and now >= r['next_wake']; retry = r['state'] == 'sent' and now - r['pushed_at'] > 180 and r['tries'] < 3
-        link = s.fleet.probe(c['host']); came = link == 'online' and r['link'] not in ('online', None); r['link'] = link
+        link = s.fleet.probe(c['host']); came = link == 'online' and r['link'] not in ('online', None); r['link'] = link; s.note_change(now, 'link', link)
         if link == 'online': r['seen'] = now
         r['up'] = None if link == 'off' else r['up'] or now
         if link == 'off' or c['mode'] != 'deep': r['stuck'] = None
@@ -87,26 +97,32 @@ class Panel:
         nap = linger and now - r['slept'] > 1800
         if due and now > r['next_wake'] + 1200 and link != 'online': r['missed'] = r['next_wake']
         stale = now - r['status_at'] > {'awake': 600, 'light': 3600, 'deep': 1e12}[c['mode']]
+        if came and c['mode'] != 'deep': s.settle = now + 120          # the first reading after a gap may be an old one, so read again
+        if s.settle and now >= s.settle: stale = True
         want = r['pending'] or r['apply'] or due or retry or nap; s.next_probe = now + (5 if want else 15)
         if link != 'online':
+            if link == 'asleep' and c['mode'] == 'awake' and c['mac'] and now - max(r['status_at'], s.nudged) > RETRY: s.nudged = now; s.note(now, 'wake signal'); s.fleet.wol(c['host'], c['mac'])          # it should be answering
             if link == 'asleep' and (nap or (r['pending'] or r['apply']) and r['status'].get('standby')) and c['mac'] and now - s.last_wol > 20: s.last_wol = now; s.fleet.wol(c['host'], c['mac'])
             return
         if not (want or stale or came): return
         try:
             with s.fleet.connect(c['host'], c['pin']) as m: s.talk(m, now, due, retry, nap)
             if r['state'] != 'failed': r['error'] = None
-        except mdc.PinRefused as e: r.update(pin_refused=True, error=str(e))
-        except (mdc.Error, OSError) as e: r['error'] = str(e) or repr(e); s.next_probe = now + 15
+            s.note_change(now, 'problem', None)
+        except mdc.PinRefused as e: r.update(pin_refused=True, error=str(e)); s.note_change(now, 'problem', str(e))
+        except (mdc.Error, OSError) as e: r['error'] = str(e) or repr(e); s.next_probe = now + 15; s.note_change(now, 'problem', r['error'])
         s.fleet.save()
     def talk(s, m, now, due, retry, nap=False):
         r, c = s.run, s.cfg; st = m.status()
         if c['serial'] and st.get('serial') and st['serial'] != c['serial']: raise mdc.Error(f"a different display ({st['serial'][-4:]}) answers at this address")
         with s.lock:
             c['serial'] = c['serial'] or st.get('serial'); c['mac'] = c['mac'] or st.get('mac'); r['status'] = st; r['status_at'] = now; s.sample(now, st); todo = list(r['apply'])
+            if s.settle and now >= s.settle: s.settle = None
+        s.note(now, 'reading', mode=c['mode'], **{k: st.get(k) for k in ('battery', 'source', 'auto_sleep', 'standby', 'battery_raw')})
         did = set()
         if 'mode' in todo: m.set_mode(c['mode']); did.add('mode')
         if 'cleaning' in todo: m.set_cleaning(c['cleaning']); did.add('cleaning')
-        if did: r['status'] = m.status()
+        if did: r['status'] = m.status(); s.note(now, 'settings', mode=c['mode'], cleaning=c['cleaning'])
         if 'redraw' in todo: m.redraw(); did.add('redraw')
         with s.lock:
             fid = r['pending'] or r['current']; send = fid and (r['pending'] or due or retry or 'push' in todo)
@@ -116,6 +132,7 @@ class Panel:
                 old = {k: r[k] for k in ('current', 'state', 'since', 'push', 'pushed_at', 'next_wake', 'tries', 'missed')}; new = r['pending'] == fid
                 if new: r['pending'] = None
                 r.update(current=fid, state='waiting' if r['pending'] else 'sent', since=now, push=url[-41:-5], pushed_at=now, next_wake=w[0] if w else None, tries=r['tries'] + 1 if retry else 0, missed=None)
+            s.note(now, 'sent', file=fid, wakes=[round(t) for t in w])
             try: m.show(url)
             except BaseException:
                 with s.lock:
@@ -123,7 +140,7 @@ class Panel:
                     if new and not r['pending']: r['pending'] = fid
                 raise
         with s.lock: r['apply'] = sorted(set(r['apply']) - did - {'check'} - ({'push'} if send or not fid else set()))
-        if nap and not send and st.get('source') == 'battery': m.sleep(); r['slept'] = now
+        if nap and not send and st.get('source') == 'battery': m.sleep(); r['slept'] = now; s.note(now, 'put to sleep')
     def sample(s, now, st):
         if 'battery' not in st: return
         x = [int(now), st['battery'], st.get('source'), s.cfg['mode'] if 'mode' not in s.run['apply'] else 'changing']; l = s.samples

@@ -14,7 +14,7 @@ Drives Samsung EMDX color e-paper (EM32DX, 32", 1440 × 2560) without Samsung's 
 | Light sleep | about 1.5 % an hour on another owner's panel | after a Wake-on-LAN |
 | Deep sleep, timed wakes | about 1.6 % a wake on another owner's panel; a panel that stays on Wi-Fi 25 minutes after a wake is put back to sleep | at the next wake: every 1 to 24 hours, through a time you pick |
 
-Time left is measured from the display's own readings once it has dropped 2 % on battery in the current mode; before that it is a published figure or blank.
+Time left is measured from the display's own readings once it has dropped 2 % on battery in the current mode; before that it is a published figure or blank. *Battery and connection history* lists every reading, loss of contact and picture sent (`/api/events/ID`), so a gap in the readings can be explained. A display on *Always on* that stops answering gets a wake signal every 30 minutes.
 
 ## Send from a script
 
