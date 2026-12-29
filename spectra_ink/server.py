@@ -51,11 +51,11 @@ def flat(im):
 def shoot(url, w, h, zoom=1):
     """zoom is the browser's device pixel ratio: the page lays out at w/zoom and is drawn at full panel pixels. Any part pixel over is cut off, never resampled."""
     with browser, tempfile.TemporaryDirectory() as t:
-        try: subprocess.run(['chromium', '--headless', '--no-sandbox', '--hide-scrollbars', '--disable-gpu', '--disable-lcd-text', '--disable-dev-shm-usage', f'--user-data-dir={t}/p', f'--force-device-scale-factor={zoom}',
-                             f'--window-size={math.ceil(w / zoom)},{math.ceil(h / zoom)}', '--virtual-time-budget=8000', f'--screenshot={t}/s.png', url], check=True, timeout=60, capture_output=True)
+        try: subprocess.run([os.environ.get('CHROMIUM', 'chromium'), '--headless', '--no-sandbox', '--hide-scrollbars', '--disable-gpu', '--disable-lcd-text', '--disable-dev-shm-usage', f'--user-data-dir={t}/p', f'--force-device-scale-factor={zoom}',
+                             f'--window-size={math.ceil(w / zoom)},{math.ceil(h / zoom)}', '--virtual-time-budget=8000', f'--screenshot={t}/s.png', url], check=True, timeout=60, capture_output=True, env={**os.environ, 'FONTCONFIG_FILE': str(pathlib.Path(__file__).with_name('fonts.conf'))})
         except subprocess.TimeoutExpired: raise ValueError('the page took over a minute to load') from None
         if not os.path.exists(f'{t}/s.png'): raise ValueError('the page could not be drawn')
-        im = Image.open(f'{t}/s.png').convert('RGB'); return im.crop((0, 0, w, h))
+        im = Image.open(f'{t}/s.png').convert('RGB'); return Image.fromarray(inks.settle(np.asarray(im.crop((0, 0, w, h)))))
 def turned(q):
     if q.get('landscape'): return 270 if q['landscape'] == '2' else 90          # 90 = the panel's top is on the left
     t = int(q.get('turn', 0))
@@ -77,6 +77,7 @@ def best(p, rgb, turn, job):
     try:
         with urllib.request.urlopen(urllib.request.Request(ART, png(Image.fromarray(rgb))), timeout=7200) as r: native = np.asarray(Image.open(io.BytesIO(r.read())).convert('RGB'))
         if native.shape != (H, W, 3) or not (native[:, :, None] == inks.NATIVE).all(-1).any(-1).all(): raise ValueError('the art renderer returned a bad picture')
+        native = inks.keep(native, rgb)
         if jobs.get(p.id) == job: submit(p, native, turn)
     except Exception as e:
         if jobs.get(p.id) == job: p.run.update(state='failed', error=f'Best-quality render failed: {e}')

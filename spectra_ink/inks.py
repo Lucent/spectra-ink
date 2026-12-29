@@ -59,6 +59,37 @@ def snap_edges(rgb):
         for dx in range(3): near |= p[:, dy:dy + a.shape[0], dx:dx + a.shape[1]]
     m = (near.sum(0) >= 2) & ~pure.any(0); d = ((a[m][None].astype(int) - NATIVE[:, None].astype(int)) ** 2).sum(-1); d[~near[:, m]] = 1 << 30
     out = a.copy(); out[m] = NATIVE[d.argmin(0)]; return out
+def _grow(m, r):
+    """Boolean dilation by r pixels, square."""
+    for ax in (0, 1):
+        c = np.cumsum(np.pad(m, [(r + 1, r) if a == ax else (0, 0) for a in (0, 1)]).astype(np.int32), ax); n = m.shape[ax]
+        m = np.take(c, range(2 * r + 1, n + 2 * r + 1), ax) > np.take(c, range(n), ax)
+    return m
+def settle(rgb, most=48):
+    """A drawn page's near-black and near-white areas, and its thin single-color lettering on a plain ground, become solid ink: dithering would break them up."""
+    a = np.asarray(rgb, np.uint8); code = (a.astype(np.int32) << [16, 8, 0]).sum(-1); vals, n = np.unique(code, return_counts=True); pure = {int((c.astype(int) << [16, 8, 0]).sum()) for c in NATIVE}; out = a.copy()
+    for v in vals[np.argsort(-n)][:most]:
+        v = int(v); m = code == v
+        if v in pure or m.sum() < 150: continue
+        c = np.array([v >> 16, v >> 8 & 255, v & 255]); lo, hi = int(c.min()), int(c.max())
+        if hi <= 56: out[m] = 0; continue
+        if lo >= 246: out[m] = 255; continue
+        y, x = np.where(m); box = slice(max(y.min() - 1, 0), y.max() + 2), slice(max(x.min() - 1, 0), x.max() + 2); b = m[box]
+        if (~_grow(~b, 2) & b).sum() > .03 * b.sum(): continue                    # wider than a stroke: a filled area
+        ring = code[box][_grow(b, 1) & ~b]
+        if not len(ring) or np.unique(ring, return_counts=True)[1].max() < .6 * len(ring): continue     # a photo, not type
+        if hi - lo < 40: k = 0 if hi < 175 else 1
+        else: k = int(((oklab(INK) - oklab(lin(c)[None])) ** 2).sum(-1).argmin())
+        ground = int(np.bincount(np.searchsorted(vals, ring)).argmax()); g = int(vals[ground])
+        if k != 1 or min(g >> 16, g >> 8 & 255, g & 255) < 200: out[m] = NATIVE[k]      # never white on white
+    for v in vals[np.argsort(-n)][:most]:                                         # a clear margin round letters on a pale or dark tint
+        v = int(v); c = (v >> 16, v >> 8 & 255, v & 255); ink = 0 if min(c) >= 190 else 1 if max(c) <= 100 else None
+        if v in pure or ink is None or min(c) >= 246 or max(c) <= 56: continue
+        out[(code == v) & _grow((out == NATIVE[ink]).all(-1), 2)] = NATIVE[1 - ink]
+    return out
+def keep(native, rgb):
+    """Solid ink in the source stays solid whatever the art renderer made of it."""
+    out = native.copy(); m = (np.asarray(rgb)[:, :, None] == NATIVE).all(-1).any(-1); out[m] = rgb[m]; return out
 _XYZ = np.array([[.4124,.3576,.1805],[.2126,.7152,.0722],[.0193,.1192,.9505]])
 def yycc(c):
     """linear RGB -> YyCxCz relative to panel white: linear, so averaging it is averaging light."""

@@ -35,6 +35,15 @@ curl http://SERVER:8086/status
 
 `/preview/ID.png` simulates the look. Pixels already in a pure ink code (`000000 FFFFFF FF0000 FFFF00 00FF00 0000FF`) at the panel's size pass through the fast path untouched, so finished artwork can be sent as is. Only `192.168.1.0/24` may use the console.
 
+## Pages made for the panel
+
+The browser draws type in whole dots: no smoothing, hinting on (`spectra_ink/fonts.conf`). Gray or colored lettering, near-black and near-white become solid ink. With `quality=best` solid ink is left alone, so one page can hold sharp type and art-rendered pictures.
+
+- Lay out at 1440 × 2560, or 2560 × 1440 turned, `zoom` 1. Color flat areas in the six ink codes above; `#00FF00` is teal.
+- Use fonts hinted for old screens: Georgia, Verdana, Times New Roman, Trebuchet, Arial, Courier New, DejaVu, Liberation. Whole pixel sizes. 14 px is readable up close. Most newer fonts, Inter included, have weak hinting and come out uneven.
+- Strokes jump from one dot to two near 17 px (Georgia, Times), so 14 and 16 look light and 18 looks bold.
+- Put lettering in the page, not in pictures.
+
 ## Run
 
 Runs from a clone of this repo with the panel PIN in `.env` (see `.env.example`):
