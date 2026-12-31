@@ -1,6 +1,6 @@
 """Periodic table for the EM32DX in brightness-matched ink mixes: periodic-table.py periodic-table.svg (from ptable.com/image/); writes pt2.png, landscape.
-Renders with the emdx-server-1 container's Chromium."""
-import re,subprocess,sys,numpy as np
+Renders with the server container's Chromium. RUN is the command that enters it, by default `docker compose exec -T server`."""
+import os,re,shlex,subprocess,sys,numpy as np
 from PIL import Image
 sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parent.parent)); from spectra_ink.inks import *
 S=open(sys.argv[1]).read(); W,H,N=2560,1440,3
@@ -22,8 +22,8 @@ def page(extra):
 open('fill.svg','w').write(page('*{shape-rendering:crispEdges!important}text{display:none!important}'+css))
 open('text.svg','w').write(page('use,rect,line,path,.Logo>a>svg{display:none!important}text,tspan,a{fill:#000!important;stroke:none!important}.Gas{fill:#f00!important}.Liquid{fill:#00f!important}.UnknownState{fill:#0f0!important}.StateLegend text:not([class~=StateText]){fill:inherit!important}.Levels,.Levels *{font-family:Inter!important;font-weight:600!important;font-size:1.85px!important}'))
 for n in('fill','text'):
-    sh=f'cat > /tmp/{n}.svg && chromium --headless --no-sandbox --disable-gpu --disable-lcd-text --hide-scrollbars --user-data-dir=/tmp/u{n} --force-device-scale-factor={N} --window-size={W},{H} --screenshot=/tmp/{n}.png file:///tmp/{n}.svg >&2 2>/dev/null; cat /tmp/{n}.png'
-    open(n+'.png','wb').write(subprocess.run(['ssh','SERVER',f"docker exec -i emdx-server-1 sh -c '{sh}'"],input=open(n+'.svg','rb').read(),stdout=subprocess.PIPE,check=True).stdout)
+    sh=f"cat > /tmp/{n}.svg <<'END_SVG'\n{open(n+'.svg').read()}\nEND_SVG\n"+f'chromium --headless --no-sandbox --disable-gpu --disable-lcd-text --hide-scrollbars --user-data-dir=/tmp/u{n} --force-device-scale-factor={N} --window-size={W},{H} --screenshot=/tmp/{n}.png file:///tmp/{n}.svg >/dev/null 2>&1 </dev/null; cat /tmp/{n}.png'
+    open(n+'.png','wb').write(subprocess.run([*shlex.split(os.environ.get('RUN','docker compose exec -T server')),'sh','-s'],input=sh.encode(),stdout=subprocess.PIPE,check=True).stdout)
 F=np.asarray(Image.open('fill.png').convert('RGB')); T=np.asarray(Image.open('text.png').convert('RGB')); print(F.shape,T.shape)
 f=F[1::3,1::3]; out=np.tile(NATIVE[1],(H,W,1)); base=np.full((H,W),1); dark=np.zeros((H,W),bool); rank=np.tile(BAYER,(H//4,W//4)); un=~(f==255).all(-1)
 for c,(k,v) in keys.items():

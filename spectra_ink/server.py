@@ -13,9 +13,10 @@ from .panels import Fleet
 try: import pillow_heif; pillow_heif.register_heif_opener()
 except ImportError: pass
 W, H = 1440, 2560; Image.MAX_IMAGE_PIXELS = 200_000_000
-ALLOW = [ipaddress.ip_network(n) for n in os.environ.get('ALLOW', '192.168.1.0/24').split(',')]; HOSTS = set(os.environ.get('HOSTS', '192.168.1.10,localhost').split(','))
-DATA = pathlib.Path(os.environ.get('DATA', '/data')); ART = os.environ.get('ART_URL', 'http://art/render'); SCAN = os.environ.get('SCAN', '192.168.1.0/24')
-fleet = Fleet(DATA, os.environ['BASE_URL'], json.loads(os.environ['PANELS']))
+nets = lambda k: [ipaddress.ip_network(n.strip()) for n in os.environ[k].split(',')]; ALLOW, SCAN = nets('ALLOW'), nets('SCAN'); BASE = os.environ['BASE_URL'].rstrip('/')
+HOSTS = {urlsplit(BASE).hostname, 'localhost', *os.environ.get('HOSTS', '').replace(',', ' ').split()}
+DATA = pathlib.Path(os.environ.get('DATA', '/data')); ART = os.environ.get('ART_URL')          # none: no best quality
+fleet = Fleet(DATA, BASE)
 sources, jobs = {}, {}; work = threading.Lock(); browser = threading.Semaphore(2)     # uploads waiting to be sent; newest request per panel
 
 # ---- pictures
@@ -89,6 +90,7 @@ def resume(p):
     if not unfinished(p).exists(): p.run.update(state='failed', error='The server restarted while drawing this picture. Send it again.'); return
     job = jobs[p.id] = str(uuid.uuid4()); p.run['since'] = time.time(); threading.Thread(target=best, args=(p, np.asarray(Image.open(unfinished(p)).convert('RGB')), p.cfg['turn'], job), daemon=True).start()
 def send(p, src, q, repeat=None):
+    if q.get('quality') == 'best' and not ART: raise ValueError('best quality needs the art renderer')
     with work: rgb = layout(src, q); t = turned(q); native = None if q.get('quality') == 'best' else convert(rgb, q)
     job = jobs[p.id] = str(uuid.uuid4()); p.cfg['turn'] = t; p.cfg['repeat'] = repeat
     if native is not None: jobs.pop(p.id, None); unfinished(p).unlink(missing_ok=True); return {'panel': p.id, 'id': submit(p, native, t)}
@@ -117,7 +119,7 @@ def find():
         try:
             with socket.create_connection((ip, 1515), 1.5) as c: c.settimeout(2); return ip if c.recv(32).startswith(b'MDCSTART<<TLS>>') else None
         except OSError: return None
-    with ThreadPoolExecutor(32) as x: got = [i for i in x.map(hello, map(str, ipaddress.ip_network(SCAN).hosts())) if i]
+    with ThreadPoolExecutor(32) as x: got = [i for i in x.map(hello, (str(h) for n in SCAN for h in n.hosts())) if i]
     return [{'host': i, 'panel': next((p.id for p in fleet.panels.values() if p.cfg['host'] == i), None)} for i in got]
 
 # ---- web
@@ -142,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
         if not s.allowed(): return s.send(403, {'error': 'not allowed from here'})
         try:
             if p == '/': return s.send(200, pathlib.Path(__file__).with_name('console.html').read_bytes(), 'text/html; charset=utf-8')
-            if p == '/api/state': return s.send(200, {'now': time.time(), 'panels': [{**d.view(), 'rendering': d.id in jobs} for d in fleet.panels.values()]})
+            if p == '/api/state': return s.send(200, {'now': time.time(), 'best': bool(ART), 'panels': [{**d.view(), 'rendering': d.id in jobs} for d in fleet.panels.values()]})
             if p == '/status': return s.send(200, {'panels': {d.id: {k: d.run[k] for k in ('state', 'current', 'pending', 'error')} for d in fleet.panels.values()}})
             if m := re.fullmatch(r'/(?:api/)?(picture|preview|battery|events|story|report)/(\w+)(?:\.png)?', p):
                 d = fleet.panels.get(m[2])
@@ -188,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/find': return s.send(200, find())
             if u.path == '/api/add':
                 j = json.loads(data); ip = str(ipaddress.ip_address(j['host']))
-                if ipaddress.ip_address(ip) not in ipaddress.ip_network(SCAN): raise ValueError(f'displays live on {SCAN}')
+                if not any(ipaddress.ip_address(ip) in n for n in SCAN): raise ValueError(f"displays live on {', '.join(map(str, SCAN))}")
                 return s.send(200, {'panel': fleet.adopt(ip, code(j.get('pin')))})
             if len(parts) == 3 and parts[:2] == ['api', 'panel']:
                 p = fleet.panels[parts[2]]; j = json.loads(data)

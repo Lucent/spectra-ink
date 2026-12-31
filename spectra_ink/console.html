@@ -33,7 +33,7 @@ a{color:var(--blue)}nav a[aria-current]{color:inherit;font-weight:600;text-decor
  <label id="lcrop">Keep <select id="crop"><option value="mid">the middle</option><option value="start">the top or left</option><option value="end">the bottom or right</option></select></label>
  <label id="lzoom" hidden>Pixel ratio <select id="zoom"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option><option value="4">4×</option></select> <span class="dim small" id="css"></span></label>
  <label id="lrep" hidden>Update it <select id="repeat"><option value="0">never</option><option value="15">every 15 minutes</option><option value="60">every hour</option><option value="360">every 6 hours</option><option value="1440">every day</option></select></label></div>
- <div><label>Quality <select id="quality"><option value="fast">Fast: ready in seconds</option><option value="best">Best for art and photos: about 9 minutes</option></select></label></div>
+ <div><label>Quality <select id="quality"><option value="fast">Fast: ready in seconds</option><option value="best" hidden>Best for art and photos: about 9 minutes</option></select></label></div>
  <div class="row"><button class="go" id="go" type="button" disabled>Send</button><span id="msg" role="status"></span></div></form>
  <div id="look"><p class="dim">Choose a file or load an address to preview it in the display's own colors.</p></div></section></main>
 <script>
@@ -179,6 +179,6 @@ async function page(){
   v.log.replaceChildren(E('div',{className:'log small',tabIndex:0},...ev.slice(-400).reverse().filter(e=>SAID[e.what]?.(e)).map(e=>E('div',{},E('span',{className:'dim',textContent:when(e.t)}),SAID[e.what](e)))))}catch(e){v.k='';v.chart.textContent=e.message}}}
 function paint(){if(!view.st)return;view.chart.replaceChildren(...chart(view.st,view.chart));view.bars.replaceChildren(...bars(view.st,view.bars));view.spells.replaceChildren(spells(view.st))}
 addEventListener('hashchange',page);let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(open)paint()},150)})
-async function poll(){try{const j=await(await api('/api/state')).json();off=j.now-Date.now()/1e3;state=j.panels;$('#lost').hidden=true;draw()}catch{$('#lost').hidden=false;return}await page()}
+async function poll(){try{const j=await(await api('/api/state')).json();off=j.now-Date.now()/1e3;state=j.panels;$('#quality [value=best]').hidden=!j.best;$('#lost').hidden=true;draw()}catch{$('#lost').hidden=false;return}await page()}
 api('/api/options').then(r=>r.json()).then(f=>FORM=f).finally(poll);setInterval(()=>document.hidden||poll(),4000);document.onvisibilitychange=()=>document.hidden||poll()
 </script></html>

@@ -31,7 +31,8 @@ class Server(unittest.TestCase):
     @classmethod
     def setUpClass(c):
         c.d = tempfile.TemporaryDirectory()
-        with mock.patch.dict(os.environ, BASE_URL='http://h', DATA=c.d.name, PANELS='{"A":"192.0.2.1"}', ALLOW='127.0.0.0/8'):
+        (pathlib.Path(c.d.name) / 'panels.json').write_text('{"A": {"host": "192.0.2.1"}}')
+        with mock.patch.dict(os.environ, BASE_URL='http://h', DATA=c.d.name, ALLOW='127.0.0.0/8', SCAN='192.0.2.0/30, 198.51.100.0/30', ART_URL='http://art/render'):
             from spectra_ink import server
         c.s = server; c.web = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler); threading.Thread(target=c.web.serve_forever, daemon=True).start(); c.url = f'http://localhost:{c.web.server_port}'
     @classmethod
@@ -41,6 +42,13 @@ class Server(unittest.TestCase):
             with urllib.request.urlopen(urllib.request.Request(s.url + path, data, h), timeout=30) as r: b = r.read(); return r.status, json.loads(b) if 'json' in r.headers['Content-Type'] else b
         except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
     def pic(s): im = Image.new('RGB', (2560, 1440), 'white'); im.paste((255, 0, 0), (0, 0, 100, 100)); b = io.BytesIO(); im.save(b, 'PNG'); return b.getvalue()
+    def test_site(s):
+        s.assertEqual(s.s.HOSTS, {'h', 'localhost'}); seen = []; s.assertTrue(s.call('/api/state')[1]['best'])
+        def refuse(a, t): seen.append(a[0]); raise OSError
+        with mock.patch.object(s.s.socket, 'create_connection', refuse): s.assertEqual(s.s.find(), [])
+        s.assertEqual(sorted(seen), ['192.0.2.1', '192.0.2.2', '198.51.100.1', '198.51.100.2'])
+        c, j = s.call('/api/add', b'{"host": "203.0.113.5"}'); s.assertEqual((c, j['error']), (400, 'displays live on 192.0.2.0/30, 198.51.100.0/30'))
+        with mock.patch.object(s.s, 'ART', None): c, j = s.call('/show?panel=A&quality=best', s.pic()); s.assertEqual((c, j['error']), (400, 'best quality needs the art renderer')); s.assertFalse(s.call('/api/state')[1]['best'])
     def test_turns(s):
         src = s.s.Source(data=s.pic()); red = (255, 0, 0); f = lambda **q: s.s.layout(src, q)
         s.assertEqual(f().shape, (2560, 1440, 3)); s.assertEqual(tuple(f(landscape='1')[5, -5]), red); s.assertEqual(tuple(f(turn='90')[5, -5]), red); s.assertEqual(tuple(f(turn='270')[-5, 5]), red)

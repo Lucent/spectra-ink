@@ -20,7 +20,7 @@ Time left is measured from the display's own readings once it has dropped 2 % on
 
 ```sh
 curl --data-binary @photo.jpg 'http://SERVER:8086/show?panel=ID'                          # seconds
-curl --data-binary @art.jpg 'http://SERVER:8086/show?panel=ID&landscape=1&quality=best'   # minutes; every dot placed by the Arc
+curl --data-binary @art.jpg 'http://SERVER:8086/show?panel=ID&landscape=1&quality=best'   # minutes; every dot placed by the art renderer
 curl -X POST 'http://SERVER:8086/page?panel=ID&url=http://…'                              # web page
 curl http://SERVER:8086/status
 ```
@@ -33,7 +33,7 @@ curl http://SERVER:8086/status
 | `chroma=1.2` | richer color (fast path only) |
 | `quality=best` | art renderer. Not for text, charts or flat color: a regular grid is better there |
 
-`/preview/ID.png` simulates the look. Pixels already in a pure ink code (`000000 FFFFFF FF0000 FFFF00 00FF00 0000FF`) at the panel's size pass through the fast path untouched, so finished artwork can be sent as is. Only `192.168.1.0/24` may use the console.
+`/preview/ID.png` simulates the look. Pixels already in a pure ink code (`000000 FFFFFF FF0000 FFFF00 00FF00 0000FF`) at the panel's size pass through the fast path untouched, so finished artwork can be sent as is. Only the networks in `ALLOW` may use the console.
 
 ## Pages made for the panel
 
@@ -46,19 +46,30 @@ The browser draws type in whole dots: no smoothing, hinting on (`spectra_ink/fon
 
 ## Run
 
-Runs from a clone of this repo with the panel PIN in `.env` (see `.env.example`):
-
 ```sh
-git pull && docker compose up -d --build
+cp .env.example .env      # set the addresses for your network
+docker compose up -d --build
 ```
 
-`server` is small. `art` is about 8 GB because it carries PyTorch and Intel's compute runtime, and uses the Arc A310 only while rendering. `PANELS` in `compose.yml` only seeds the first start; after that the console's settings in the data volume win. A refused PIN stops all contact with that display until a new PIN is entered, because it locks after five wrong tries. `HOSTS` lists the names the console may be opened under.
+| `.env` | |
+|---|---|
+| `BASE_URL` | the server's address as the displays reach it |
+| `ALLOW` | networks that may use the console |
+| `SCAN` | networks the displays are on |
+| `SAMSUNG_EINK` | PIN for displays that have none of their own saved |
+| `LISTEN` | port, or address and port; 8086 |
+| `HOSTS` | other names the console is opened under |
+| `TZ` | time zone for timed wakes |
+| `COMPOSE_PROFILES=art`, `ART_URL` | turn on the art renderer |
+| `ART_DEVICE`, `ART_ARGS`, `ART_CPUS` | its GPU, settings and CPU limit |
 
-On another machine, `python -m spectra_ink.art IN OUT.png --box 0,0.06,1,0.897` uses CUDA, Intel or the CPU, whichever it finds; it needs torch, torchvision, numpy, pillow and a C compiler. Tests: `python -m unittest discover -s tests`.
+`server` is small and runs alone. The art renderer is optional: about 8 GB, because it carries PyTorch and Intel's compute runtime, for an Intel GPU used only while rendering. A refused PIN stops all contact with that display until a new PIN is entered, because it locks after five wrong tries.
 
-## Add a panel
+Without the container, `python -m spectra_ink.art IN OUT.png --box 0,0.06,1,0.897` uses CUDA, Intel or the CPU, whichever it finds; it needs torch, torchvision, numpy, pillow and a C compiler. Tests: `python -m unittest discover -s tests`.
 
-Set it up once in Samsung's app, on a network that can reach the server, with content source *Mobile*. Press its power button and choose *Find displays* in the console.
+## Add displays
+
+Set each one up once in Samsung's app, on a network that can reach the server, with content source *Mobile*. Press its power button and choose *Find displays* in the console. There is no limit on how many. Their names, PINs and schedules are saved in the data volume.
 
 ## Inside
 

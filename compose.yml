@@ -4,20 +4,17 @@ services:
     build: .
     init: true
     restart: unless-stopped
-    ports: ["192.168.1.10:8086:80"]
-    env_file: .env            # SAMSUNG_EINK
-    environment:
-      TZ: Etc/UTC
-      BASE_URL: http://192.168.1.10:8086
-      PANELS: '{"1": {"host": "192.168.1.20", "mac": "02:11:22:33:44:55", "name": "Display 1"}, "2": {"mac": "02:11:22:33:44:66", "name": "Display 2"}, "3": {"mac": "02:11:22:33:44:77", "name": "Display 3"}}'   # first start only; then the console's own settings in /data
+    ports: ["${LISTEN:-8086}:80"]
+    env_file: .env
     volumes: ["data:/data"]
-  art:                        # reachable only from the server
+  art:                        # optional: COMPOSE_PROFILES=art. Reachable only from the server
+    profiles: [art]
     build: {context: ., dockerfile: Dockerfile.art}
     init: true
     restart: unless-stopped
-    devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]    # Intel GPU
-    environment: {ART_ARGS: "--tile 384 --steps 64 --sweeps 120"}   # tile: fits 4 GB
+    devices: ["${ART_DEVICE:-/dev/dri/renderD128}:/dev/dri/renderD128"]
+    environment: {ART_ARGS: "${ART_ARGS:---tile 384 --steps 64 --sweeps 120}"}   # tile: fits 4 GB
     mem_limit: 12g
-    cpus: 8
+    cpus: ${ART_CPUS:-0}      # 0 = no limit
 volumes:
   data:

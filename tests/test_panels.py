@@ -1,4 +1,4 @@
-import datetime as dt, json, tempfile, unittest
+import datetime as dt, json, pathlib, tempfile, unittest
 from spectra_ink import mdc
 from spectra_ink.panels import Fleet, drain, story, wakes
 T = dt.datetime(2026, 12, 24, 18, 30).timestamp(); H = 3600; hm = lambda t: dt.datetime.fromtimestamp(t).strftime('%d %H:%M')
@@ -26,7 +26,7 @@ class Fake:
     def show(s, url): s.log.append(('show', url))
 class Panels(unittest.TestCase):
     def setUp(s):
-        s.d = tempfile.TemporaryDirectory(); s.fake = Fake(); s.f = Fleet(s.d.name, 'http://h', {'A': {'host': '192.0.2.1'}, 'B': {'mac': '11:22:33:44:55:66'}}); s.wire(s.f); s.p = s.f.panels['A']
+        s.d = tempfile.TemporaryDirectory(); s.fake = Fake(); (pathlib.Path(s.d.name) / 'panels.json').write_text('{"A": {"host": "192.0.2.1"}, "B": {"mac": "11:22:33:44:55:66"}}'); s.f = Fleet(s.d.name, 'http://h'); s.wire(s.f); s.p = s.f.panels['A']
         for n in 'XY': (s.f.data / f'{n}.png').write_bytes(b'12345')
     def wire(s, f): f.probe = lambda h: s.fake.link; f.connect = s.fake.connect; f.wol = lambda h, m: setattr(s.fake, 'wols', s.fake.wols + 1)
     def tearDown(s): s.d.cleanup()
@@ -65,7 +65,7 @@ class Panels(unittest.TestCase):
         s.assertEqual(s.fake.logins, 1); s.fake.refuse = False; s.p.set(pin='123456'); s.step(T + 999); s.assertEqual(s.p.run['state'], 'sent')
     def test_wrong_display(s): s.step(T); s.fake.st['serial'] = 'S2'; s.p.show('X'); s.step(T + 9); s.assertEqual(s.shows(), 0); s.assertIn('different display', s.p.run['error'])
     def test_restart_keeps_everything_and_hides_pin(s):
-        s.p.set(pin='123456', mode='deep', every=8); s.p.show('X'); f = Fleet(s.d.name, 'http://h', {'A': {'host': '192.0.2.77'}}); p = f.panels['A']; s.assertEqual((p.cfg['every'], p.run['pending'], p.cfg['host'], p.cfg['pin']), (8, 'X', '192.0.2.1', '123456')); s.assertNotIn('123456', json.dumps(p.view()))
+        s.p.set(pin='123456', mode='deep', every=8); s.p.show('X'); f = Fleet(s.d.name, 'http://h'); p = f.panels['A']; s.assertEqual((p.cfg['every'], p.run['pending'], p.cfg['host'], p.cfg['pin']), (8, 'X', '192.0.2.1', '123456')); s.assertNotIn('123456', json.dumps(p.view()))
     def test_adopt_matches_known_mac(s): s.fake.st.update(mac='11:22:33:44:55:66', serial='S9'); s.assertEqual(s.f.adopt('192.0.2.5'), 'B'); s.assertEqual(s.f.panels['B'].cfg['host'], '192.0.2.5'); s.assertLessEqual({'mode', 'cleaning'}, set(s.f.panels['B'].run['apply']))
     def said(s, w): return [e for e in s.p.events() if e['what'] == w]
     def test_log_explains_a_gap(s):
@@ -125,7 +125,7 @@ class Battery(unittest.TestCase):
     def test_options_round_trip(s):
         for k, v, sent in (('gamma', -2, (0x96, 18)), ('brightness', -5, (0x21, 0x4F, 251)), ('background', 'blue', (0x21, 0x90, 0, 4)), ('picture_mode', 'text', (0x71, 0x25))): s.assertEqual(tuple(mdc.OPTIONS[k]['set'](v)), sent)
         s.assertEqual((mdc.OPTIONS['gamma']['get'](b'\x12'), mdc.OPTIONS['brightness']['get'](b'\x4f\xfb')), (-2, -5))
-    def test_mac_reply(s): f = mdc.STATUS['mac'][2]; s.assertEqual(f(b'\x81\x0c021122334455'), '02:11:22:33:44:55'); s.assertEqual(f(b'\x8102:11:22:33:44:55'), '02:11:22:33:44:55')
+    def test_mac_reply(s): f = mdc.STATUS['mac'][2]; s.assertEqual(f(b'\x81\x0c021122334455'), '02:11:22:33:44:55'); s.assertEqual(f(b'\x8102:11:22:AA:BB:CC'), '02:11:22:aa:bb:cc')
     def test_clock(s): s.assertEqual([mdc.clock(bytes.fromhex(x)) for x in ('1c011b0c07ea00', '1c0c050c07ea01', '1c0c050c07ea00')], ['2026-12-28 13:27', '2026-12-28 00:05', '2026-12-28 12:05'])
     def test_factory_only_reads(s):
         out = []; r = b'\xaa\xff\0\0\x0c\x41\xd2\x1021:1:1:34'; r = r + bytes([sum(r[1:]) & 255]); buf = bytearray(r)

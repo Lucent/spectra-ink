@@ -197,10 +197,10 @@ class Panel:
 
 class Fleet:
     probe = staticmethod(mdc.probe); wol = staticmethod(mdc.wake); connect = staticmethod(mdc.MDC)
-    def __init__(s, data, base, seed):
+    def __init__(s, data, base):
         s.data, s.base, s.file, s.mutex = pathlib.Path(data), base, pathlib.Path(data) / 'panels.json', threading.RLock(); s.panels = {}
         saved = json.loads(s.file.read_text()) if s.file.exists() else {}
-        for pid, cfg in {**{k: v if isinstance(v, dict) else {'host': v} for k, v in seed.items()}, **saved}.items(): s.panels[pid] = Panel(pid, cfg, s)
+        for pid, cfg in saved.items(): s.panels[pid] = Panel(pid, cfg, s)
     def save(s):
         with s.mutex: t = s.file.with_suffix('.tmp'); t.touch(0o600); t.write_text(json.dumps({p.id: {**p.cfg, 'run': p.run} for p in s.panels.values()}, indent=1)); t.replace(s.file)
     def publish(s, fid, now, w):
