@@ -88,3 +88,7 @@ Set each one up once in Samsung's app, on a network that can reach the server, w
 
 - Ink bleed between neighboring dots is not modeled. It needs close-up photos of a dot test chart on the real panel (Baqai 2003 measures all neighborhoods).
 - Light and deep sleep are built from other owners' findings and tested against a fake panel only, not yet on a real one.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
